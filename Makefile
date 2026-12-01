@@ -8,13 +8,13 @@ RUN_DIR ?= outputs/$(RUN_TS)
 RUN      = GLOXROUTE_RUN_DIR=$(RUN_DIR) $(PYTHON)
 LOG      = 2>&1 | tee -a $(RUN_DIR)/run.log
 
-.PHONY: all all_modes datasets calibrate matrix dynamic ablation xai scalability paper figures clean
+.PHONY: all all_modes datasets calibrate matrix dynamic ablation ablation_failure xai xai_compare scalability paper figures clean
 
 ## Full pipeline: experiments + paper CSVs + figures/tables
 all: all_modes paper
 
 ## Experiments only (9-config matrix + ablation + XAI + scalability)
-all_modes: datasets calibrate matrix ablation xai scalability
+all_modes: datasets calibrate matrix ablation ablation_failure xai xai_compare scalability
 	@date +%Y-%m-%d_%H-%M-%S > $(RUN_DIR)/run_finished_at.txt
 	@echo "Done. All results saved under $(RUN_DIR)"
 
@@ -50,6 +50,14 @@ ablation: | $(RUN_DIR)
 
 xai: | $(RUN_DIR)
 	$(RUN) -m experiments.xai_eval $(LOG)
+
+## Ablation on BA with 10% node failure (supervisor revision)
+ablation_failure: | $(RUN_DIR)
+	$(RUN) run_ba_failure_ablation.py $(LOG)
+
+## Larger XAI audit (20 seeds) + SHAP/LIME on DRL-OR-S (supervisor revision)
+xai_compare: | $(RUN_DIR)
+	$(RUN) run_xai_comparison.py $(LOG)
 
 scalability: | $(RUN_DIR)
 	$(RUN) -m experiments.scalability $(LOG)

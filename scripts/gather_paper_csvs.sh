@@ -55,15 +55,30 @@ cp_file "$RUN/ablation/ablation_std.csv"    "ablation_std.csv"
 
 
 echo
+echo "── ABLATION UNDER BA FAILURE (supervisor revision) ───────────────────"
+cp_file "$RUN/ablation_ba_failure/ablation_all.csv"           "ablation_failure_all.csv"
+cp_file "$RUN/ablation_ba_failure/ablation_mean.csv"          "ablation_failure_mean.csv"
+cp_file "$RUN/ablation_ba_failure/ablation_std.csv"           "ablation_failure_std.csv"
+cp_file "$RUN/ablation_ba_failure/ablation_paired_tests.csv"  "ablation_failure_paired_tests.csv"
+
+echo
 echo "── SCALABILITY ───────────────────────────────────────────────────────"
 cp_file "$RUN/scalability/scalability_summary.csv"  "scalability_summary.csv"
-cp_file "$RUN/scalability/scalability_summary1.csv" "scalability_summary1.csv"
 
 echo
 echo "── XAI ───────────────────────────────────────────────────────────────"
 cp_file "$RUN/xai_eval/xai_summary.csv"          "xai_summary.csv"
 cp_file "$RUN/xai_eval/feature_consistency.csv"  "feature_consistency.csv"
 cp_file "$RUN/xai_eval/counterfactuals.csv"      "counterfactuals.csv"
+
+echo
+echo "── XAI: LARGER AUDIT + SHAP/LIME COMPARISON (supervisor revision) ────"
+cp_file "$RUN/xai_comparison/gloxroute_audit_summary.csv"        "gloxroute_audit_summary.csv"
+cp_file "$RUN/xai_comparison/gloxroute_audit_per_seed.csv"       "gloxroute_audit_per_seed.csv"
+cp_file "$RUN/xai_comparison/gloxroute_feature_consistency.csv"  "gloxroute_feature_consistency.csv"
+cp_file "$RUN/xai_comparison/gloxroute_counterfactuals.csv"      "gloxroute_counterfactuals.csv"
+cp_file "$RUN/xai_comparison/xai_comparison_summary.csv"         "xai_comparison_summary.csv"
+cp_file "$RUN/xai_comparison/xai_comparison_per_decision.csv"    "xai_comparison_per_decision.csv"
 
 echo
 echo "── RUN LOG ───────────────────────────────────────────────────────────"
