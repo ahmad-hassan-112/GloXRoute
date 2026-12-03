@@ -134,35 +134,79 @@ def load_ablation(data_dir, fname):
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# Figure 2 – topologies
+# Figure 2 – main scenario topology (plc) + five generalisation topologies
 # ════════════════════════════════════════════════════════════════════════════
 def fig2_topologies(out_dir):
     try:
         import networkx as nx
     except ImportError:
         print("  skipping fig2 — networkx not installed"); return
-    graphs = [("Barabási–Albert", nx.barabasi_albert_graph(100, 3, seed=42)),
-              ("Watts–Strogatz", nx.connected_watts_strogatz_graph(100, 6, 0.3, seed=42)),
-              ("Erdős–Rényi", nx.erdos_renyi_graph(100, 0.06, seed=42))]
-    fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+
+    n, d, seed = 100, 6, 42          # same size and mean degree for every family
+
+    def largest_cc(G):
+        return G.subgraph(max(nx.connected_components(G), key=len)).copy()
+
+    def random_tree(n, seed):
+        if hasattr(nx, "random_labeled_tree"):          # networkx >= 3.4
+            return nx.random_labeled_tree(n, seed=seed)
+        return nx.random_tree(n, seed=seed)
+
+    sizes = [13, 13, 13, 13, 12, 12, 12, 12]           # 8 blocks, 100 agents
+    p_in, p_out = 0.40, 0.012
+    probs = [[p_in if i == j else p_out for j in range(8)] for i in range(8)]
+
+    graphs = [
+        ("Power-law cluster (main scenario)", "Holme–Kim, $m=3$, $p=0.30$",
+         nx.powerlaw_cluster_graph(n, d // 2, 0.30, seed=seed)),
+        ("Barabási–Albert", "$m=3$",
+         nx.barabasi_albert_graph(n, d // 2, seed=seed)),
+        ("Watts–Strogatz", "$k=6$, $\\beta=0.3$",
+         nx.connected_watts_strogatz_graph(n, d, 0.3, seed=seed)),
+        ("Erdős–Rényi", "$p=0.06$",
+         nx.erdos_renyi_graph(n, 0.06, seed=seed)),
+        ("Stochastic block model", "8 blocks",
+         nx.stochastic_block_model(sizes, probs, seed=seed)),
+        ("Tree", "random labelled tree",
+         random_tree(n, seed)),
+    ]
+
+    fig, axes = plt.subplots(4, 3, figsize=(13, 13),
+                             gridspec_kw={"height_ratios": [3, 1.2, 3, 1.2]})
     cmap = plt.cm.viridis
-    for col, (name, G) in enumerate(graphs):
+    for i, (name, params, G) in enumerate(graphs):
+        G = largest_cc(G)
+        row, col = (i // 3) * 2, i % 3
         deg = dict(G.degree()); k = np.mean(list(deg.values()))
-        ax = axes[0, col]
-        pos = nx.spring_layout(G, seed=42)
+        C = nx.average_clustering(G)
+
+        ax = axes[row, col]
+        if name.startswith("Tree") or name.startswith("Stochastic"):
+            pos = nx.kamada_kawai_layout(G)
+        else:
+            pos = nx.spring_layout(G, seed=seed)
         nx.draw_networkx_edges(G, pos, ax=ax, alpha=0.25, width=0.5)
-        nx.draw_networkx_nodes(G, pos, ax=ax, node_size=[20 + deg[n] * 8 for n in G],
-                               node_color=[cmap(deg[n] / max(deg.values())) for n in G])
-        # titles are computed from the graph shown (one example instance)
-        ax.set_title(f"{name}\n$|E|={G.number_of_edges()}$, $\\bar{{k}}={k:.2f}$",
-                     fontsize=11, fontweight="bold"); ax.axis("off")
-        axh = axes[1, col]
-        axh.hist(list(deg.values()), bins=15, color="#1F4E79", edgecolor="white", linewidth=0.4)
-        axh.set_yscale("log"); axh.set_xlabel("degree"); axh.set_ylabel("count" if col == 0 else "")
+        nx.draw_networkx_nodes(G, pos, ax=ax, node_size=[20 + deg[v] * 8 for v in G],
+                               node_color=[cmap(deg[v] / max(deg.values())) for v in G])
+        main = i == 0
+        ax.set_title(f"({chr(97 + i)}) {name}\n{params}\n"
+                     f"$|E|={G.number_of_edges()}$, $\\bar{{k}}={k:.2f}$, $C={C:.2f}$",
+                     fontsize=10.5, fontweight="bold" if main else "normal",
+                     color="#C00000" if main else "black")
+        ax.axis("off")
+        if main:                                        # frame the main scenario panel
+            ax.add_patch(plt.Rectangle((0, 0), 1, 1, transform=ax.transAxes, fill=False,
+                                       edgecolor="#C00000", lw=2, clip_on=False))
+
+        axh = axes[row + 1, col]
+        axh.hist(list(deg.values()), bins=15, color="#C00000" if main else "#1F4E79",
+                 edgecolor="white", linewidth=0.4)
+        axh.set_yscale("log"); axh.set_xlabel("degree")
+        axh.set_ylabel("count" if col == 0 else "")
         axh.axvline(k, color="red", lw=1, ls="--", alpha=0.7)
+
     fig.tight_layout(pad=1.5)
     save(fig, out_dir, "fig2_topologies")
-
 
 # ════════════════════════════════════════════════════════════════════════════
 # Figure 3 – capability distribution
