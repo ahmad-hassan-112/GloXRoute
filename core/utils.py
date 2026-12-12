@@ -83,22 +83,12 @@ def shortest_capability_latency(G, agents, task):
     if task.source in targets:
         return 0.0
 
-    best = math.inf
+    # One single-source Dijkstra, then the minimum over the targets. This
+    # equals the former one-search-per-target loop exactly, but costs one
+    # search per task instead of one per capable agent.
     weight = effective_edge_weight(agents)
-
-    for target in targets:
-        try:
-            d = nx.shortest_path_length(
-                G,
-                source=task.source,
-                target=target,
-                weight=weight,
-            )
-            best = min(best, float(d))
-        except nx.NetworkXNoPath:
-            continue
-
-    return best
+    dist = nx.single_source_dijkstra_path_length(G, task.source, weight=weight)
+    return min((float(dist[t]) for t in targets if t in dist), default=math.inf)
 
 def path_effective_latency(G, agents, path):
     """

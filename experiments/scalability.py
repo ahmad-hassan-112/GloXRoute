@@ -54,8 +54,9 @@ logging.basicConfig(
 logger = logging.getLogger("scalability")
 
 
-# Network scales evaluated in the paper
-SCALES = [50, 100, 200, 500]
+# Network scales evaluated in the paper: from one delegation domain (200 agents)
+# up to ecosystem scale (6,400 agents, cf. measured agent ecosystems)
+SCALES = [200, 400, 800, 1600, 3200, 6400]
 
 # Number of routing tasks per scale
 TASKS_SCALE = 500
@@ -95,10 +96,15 @@ def run_scale(
     )
 
 
+    # A fixed random sample of TASKS_SCALE (source, capability) tasks per
+    # size. "exhaustive" mode would create n x 8 tasks (51,200 at 6,400
+    # agents) and ignore TASKS_SCALE, so the sample keeps the per-size work
+    # comparable and the largest networks tractable.
     tasks = generate_tasks(
         num_tasks=TASKS_SCALE,
         seed=seed,
-        num_agents=num_agents
+        num_agents=num_agents,
+        mode="random",
     )
 
 
@@ -411,7 +417,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--seeds",
         type=int,
-        default=10,
+        default=min(10, len(SEEDS)),
         help="Number of random seeds"
     )
 

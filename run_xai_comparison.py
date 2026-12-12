@@ -49,7 +49,7 @@ from scipy.stats import spearmanr
 import core.config as cfg
 cfg.FAILURE_RATE = 0.0
 cfg.CONGESTION_SCENARIO = False
-cfg.TOPOLOGY = "barabasi_albert"
+# topology: the main scenario (cfg.TOPOLOGY, power-law cluster)
 
 from core.network_builder import build_ioa_network
 from core.task_generator import generate_tasks

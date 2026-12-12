@@ -9,11 +9,16 @@ import random, numpy as np
 SEED = 42          # default single seed; multi-seed runner overrides this
 SEEDS = [42, 123, 456, 789, 1234, 2024, 3141, 9999, 31415, 27182,
          11, 22, 33, 44, 55, 66, 77, 88, 99, 100]   # 20 seeds
+# Quick test runs: GLOXROUTE_NSEEDS=2 make all  (uses the first 2 seeds only;
+# never set it for the paper results)
+import os as _os_seeds
+if _os_seeds.environ.get("GLOXROUTE_NSEEDS"):
+    SEEDS = SEEDS[:int(_os_seeds.environ["GLOXROUTE_NSEEDS"])]
 
 # ------------------------------------------------------------------
 # Network  (will be overridden by topology experiments)
 # ------------------------------------------------------------------
-NUM_AGENTS = 100
+NUM_AGENTS = 200          # main scenario: one delegation domain (200 agents)
 
 # Task generation mode:
 #   "exhaustive" — enumerate ALL (source, capability) pairs. Deterministic,
@@ -23,7 +28,13 @@ NUM_AGENTS = 100
 TASK_MODE = "exhaustive"
 NUM_TASKS = 2000           # only used when TASK_MODE == "random"
 
-TOPOLOGY  = "barabasi_albert"   # "erdos_renyi" | "barabasi_albert" | "watts_strogatz"
+TOPOLOGY  = "powerlaw_cluster"  # MAIN scenario topology (Holme-Kim power-law cluster)
+#   other families: "barabasi_albert" | "watts_strogatz" | "erdos_renyi" | "sbm" | "tree"
+MEAN_DEGREE = 6                 # target mean degree; every family is built to match it
+PLC_P       = 0.30              # Holme-Kim triad-formation probability (low: agent networks
+                                #   have fewer closed triangles than human ones)
+SBM_BLOCKS  = 8                 # stochastic block model: number of communities
+SBM_MU      = 0.05              # SBM: fraction of each agent's links that leave its block
 BA_M      = 3                   # BA: edges per new node
 WS_K      = 6                   # WS: each node connected to k neighbours
 WS_BETA   = 0.3                 # WS: rewiring probability

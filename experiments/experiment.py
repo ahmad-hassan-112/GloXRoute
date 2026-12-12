@@ -41,6 +41,7 @@ from core.routers import (
     HybridXAIRouter,
 )
 from core.learned_routers import DRLORSRouter, AgentNetStyleRouter
+from core.iot_qos_routers import RPLRouter, DPQRouter
 from core.metrics import evaluate_route, set_jitter_seed
 from core.dynamics import LoadDynamics
 
@@ -220,6 +221,9 @@ class GloXRouteExperiment:
             # Recent CCF-A learned baselines (see core/learned_routers.py)
             DRLORSRouter(topology=topology, num_agents=num_agents, eval_seed=seed),
             AgentNetStyleRouter(eval_seed=seed),
+            # IoT / QoS-aware routing baselines (core/iot_qos_routers.py)
+            RPLRouter(),                    # IETF RPL, MRHOF/ETX (RFC 6550/6719)
+            DPQRouter(eval_seed=seed),      # multi-objective Q-learning (IEEE IoT-J 2026)
             HybridXAIRouter(self.coordinator, router_name="HybridXAI_HeuristicCoord"),
         ]
         self.training_cost: Dict[str, dict] = {}
@@ -358,6 +362,16 @@ class GloXRouteExperiment:
             p95_decision_time_ms  = ("decision_time_ms", lambda x: np.percentile(x, 95)),
             deadline_miss_rate    = ("deadline_miss", "mean"),
         ).reset_index()
+
+        # Protocol mismatch over successfully delivered tasks only (see ablation.py)
+        ok = routing_df[routing_df["success"].astype(bool)]
+        agg = agg.merge(ok.groupby("method")["protocol_mismatch_rate"].mean()
+                        .rename("protocol_mismatch_rate_success").reset_index(),
+                        on="method", how="left")
+        # Protocol crossings per task (mismatched hops; see ablation.py)
+        _rc = routing_df.assign(protocol_crossings=routing_df["protocol_mismatch_rate"] * routing_df["hops"])
+        agg = agg.merge(_rc.groupby("method")["protocol_crossings"].mean()
+                        .rename("protocol_crossings_per_task").reset_index(), on="method", how="left")
 
         # Explainability — computed over ALL tasks (including source-capable)
         xai = df.groupby("method").agg(

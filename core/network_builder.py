@@ -1,67 +1,128 @@
 """
 network_builder.py — build an IoA graph with heterogeneous agents.
 
-Supported topologies
---------------------
-  "erdos_renyi"      — original ER graph (p=0.06)
-  "barabasi_albert"  — BA scale-free  (PRIMARY for paper)
-  "watts_strogatz"   — WS small-world
+Supported topologies (all built to the same mean degree d = cfg.MEAN_DEGREE)
+-----------------------------------------------------------------------------
+  "powerlaw_cluster" — Holme-Kim power-law cluster graph, m = d/2, p = PLC_P.
+                       MAIN scenario topology: hubs (preferential attachment)
+                       plus communities (triad formation).
+  "barabasi_albert"  — BA scale-free, m = d/2           (generalisation)
+  "watts_strogatz"   — WS small-world, k = d, beta=0.3  (generalisation)
+  "erdos_renyi"      — ER random, p = d/(n-1)           (generalisation)
+  "sbm"              — stochastic block model, SBM_BLOCKS equal blocks,
+                       a fraction SBM_MU of links between blocks (generalisation)
+  "tree"             — uniform random labelled tree, mean degree ~2
+                       (generalisation; ignores d: a tree has n-1 edges)
 
-Citation for BA: Barabási & Albert (1999). "Emergence of scaling in
-random networks." Science, 286(5439), 509-512.
-Citation for WS: Watts & Strogatz (1998). "Collective dynamics of
-'small-world' networks." Nature, 393(6684), 440-442.
+At the default d = 6 the BA, WS and ER graphs are exactly the ones used in
+earlier versions (m = 3, k = 6, p = 6/(n-1)).
+
+Citations: Holme & Kim (2002) Phys. Rev. E 65, 026107; Barabasi & Albert
+(1999) Science 286, 509-512; Watts & Strogatz (1998) Nature 393, 440-442;
+Erdos & Renyi (1959); Holland, Laskey & Leinhardt (1983) Social Networks 5,
+109-137.
 """
 import random
 import numpy as np
 import networkx as nx
 from typing import Dict, Tuple
 
+import core.config as cfg
 from core.config import (
     NUM_AGENTS, CAPABILITIES, PROTOCOLS,
-    TOPOLOGY, BA_M, WS_K, WS_BETA,
+    TOPOLOGY, WS_BETA,
     CAPS_PER_AGENT_MIN, CAPS_PER_AGENT_MAX,
     FAILURE_RATE, CONGESTION_SCENARIO, CONGESTION_FRACTION,
     CAPABILITY_ZIPF_EXPONENT, MIN_AGENTS_PER_CAPABILITY,
 )
 from core.models import Agent
 
+TOPOLOGIES = ["powerlaw_cluster", "barabasi_albert", "watts_strogatz",
+              "erdos_renyi", "sbm", "tree"]
+
 
 # ------------------------------------------------------------------ #
-#  Graph builders                                                      #
+#  Graph builders (read cfg.MEAN_DEGREE at call time so CLI overrides  #
+#  such as --mean_degree take effect)                                  #
 # ------------------------------------------------------------------ #
+
+def _m_from_degree() -> int:
+    return max(1, int(round(cfg.MEAN_DEGREE / 2)))
+
+
+def _retry_connected(make, seed: int, name: str, tries: int = 200) -> nx.Graph:
+    rng = random.Random(seed)
+    for _ in range(tries):
+        G = make(rng.randint(1, 10**6))
+        if nx.is_connected(G):
+            return G
+    raise RuntimeError(f"Could not generate a connected {name} graph in {tries} tries.")
+
+
+def _make_plc_graph(num_agents: int, seed: int) -> nx.Graph:
+    """Holme-Kim power-law cluster graph (main scenario)."""
+    G = nx.powerlaw_cluster_graph(n=num_agents, m=_m_from_degree(), p=cfg.PLC_P, seed=seed)
+    assert nx.is_connected(G), "power-law cluster graph should always be connected"
+    return G
+
 
 def _make_ba_graph(num_agents: int, seed: int) -> nx.Graph:
-    """Barabási-Albert preferential-attachment graph."""
-    G = nx.barabasi_albert_graph(n=num_agents, m=BA_M, seed=seed)
+    """Barabasi-Albert preferential-attachment graph."""
+    G = nx.barabasi_albert_graph(n=num_agents, m=_m_from_degree(), seed=seed)
     assert nx.is_connected(G), "BA graph should always be connected"
     return G
 
 
 def _make_ws_graph(num_agents: int, seed: int) -> nx.Graph:
     """Watts-Strogatz small-world graph; retry until connected."""
-    rng = random.Random(seed)
-    for _ in range(200):
-        G = nx.watts_strogatz_graph(
-            n=num_agents, k=WS_K, p=WS_BETA,
-            seed=rng.randint(1, 10**6)
-        )
-        if nx.is_connected(G):
-            return G
-    raise RuntimeError("Could not generate a connected WS graph in 200 tries.")
+    k = int(cfg.MEAN_DEGREE)
+    return _retry_connected(lambda s: nx.watts_strogatz_graph(n=num_agents, k=k, p=WS_BETA, seed=s),
+                            seed, "WS")
 
 
 def _make_er_graph(num_agents: int, seed: int) -> nx.Graph:
-    """Erdős-Rényi graph; retry until connected."""
-    rng = random.Random(seed)
-    for _ in range(200):
-        G = nx.erdos_renyi_graph(
-            n=num_agents, p=0.06,
-            seed=rng.randint(1, 10**6)
-        )
-        if nx.is_connected(G):
-            return G
-    raise RuntimeError("Could not generate a connected ER graph in 200 tries.")
+    """Erdos-Renyi graph with mean degree d; retry until connected."""
+    p = cfg.MEAN_DEGREE / (num_agents - 1)
+    return _retry_connected(lambda s: nx.erdos_renyi_graph(n=num_agents, p=p, seed=s), seed, "ER")
+
+
+def _make_sbm_graph(num_agents: int, seed: int) -> nx.Graph:
+    """Stochastic block model with SBM_BLOCKS equal blocks and mean degree d;
+    a fraction SBM_MU of each agent's expected links leave its block."""
+    B = cfg.SBM_BLOCKS
+    sizes = [num_agents // B + (1 if i < num_agents % B else 0) for i in range(B)]
+    bs = num_agents / B
+    d, mu = cfg.MEAN_DEGREE, cfg.SBM_MU
+    p_in = min(1.0, d * (1 - mu) / max(1.0, bs - 1))
+    p_out = min(1.0, d * mu / max(1.0, num_agents - bs))
+    probs = [[p_in if i == j else p_out for j in range(B)] for i in range(B)]
+
+    def make(s):
+        G = nx.stochastic_block_model(sizes, probs, seed=s)
+        # keep only nodes and edges: networkx stores the block partition as a
+        # graph attribute (a list of sets), which the GraphML snapshot cannot hold
+        H = nx.Graph()
+        H.add_nodes_from(range(G.number_of_nodes()))
+        H.add_edges_from(G.edges())
+        return H
+    return _retry_connected(make, seed, "SBM")
+
+
+def _make_tree_graph(num_agents: int, seed: int) -> nx.Graph:
+    """Uniform random labelled tree (hierarchy, no alternative paths)."""
+    if hasattr(nx, "random_labeled_tree"):       # networkx >= 3.4
+        return nx.random_labeled_tree(num_agents, seed=seed)
+    return nx.random_tree(num_agents, seed=seed)
+
+
+_BUILDERS = {
+    "powerlaw_cluster": _make_plc_graph,
+    "barabasi_albert": _make_ba_graph,
+    "watts_strogatz": _make_ws_graph,
+    "erdos_renyi": _make_er_graph,
+    "sbm": _make_sbm_graph,
+    "tree": _make_tree_graph,
+}
 
 
 def create_network(
@@ -72,12 +133,11 @@ def create_network(
     random.seed(seed)
     np.random.seed(seed)
 
-    if topology == "barabasi_albert":
-        G = _make_ba_graph(num_agents, seed)
-    elif topology == "watts_strogatz":
-        G = _make_ws_graph(num_agents, seed)
-    else:
-        G = _make_er_graph(num_agents, seed)
+    if topology not in _BUILDERS:
+        raise ValueError(f"Unknown topology {topology!r}; choose from {TOPOLOGIES}")
+    G = _BUILDERS[topology](num_agents, seed)
+    if set(G.nodes()) != set(range(G.number_of_nodes())):   # keep original order otherwise
+        G = nx.convert_node_labels_to_integers(G)
 
     # Assign edge attributes
     rng = np.random.default_rng(seed)

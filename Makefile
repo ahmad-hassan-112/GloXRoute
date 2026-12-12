@@ -8,13 +8,13 @@ RUN_DIR ?= outputs/$(RUN_TS)
 RUN      = GLOXROUTE_RUN_DIR=$(RUN_DIR) $(PYTHON)
 LOG      = 2>&1 | tee -a $(RUN_DIR)/run.log
 
-.PHONY: all all_modes datasets calibrate matrix dynamic ablation ablation_failure xai xai_compare scalability paper figures clean
+.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability paper figures clean
 
 ## Full pipeline: experiments + paper CSVs + figures/tables
 all: all_modes paper
 
-## Experiments only (9-config matrix + ablation + XAI + scalability)
-all_modes: datasets calibrate matrix ablation ablation_failure xai xai_compare scalability
+## Experiments only: main scenario, generalisation, sweep, ablations, XAI, weights, scalability
+all_modes: datasets calibrate matrix generalization sweep ablation ablation_failure xai xai_compare weights scalability
 	@date +%Y-%m-%d_%H-%M-%S > $(RUN_DIR)/run_finished_at.txt
 	@echo "Done. All results saved under $(RUN_DIR)"
 
@@ -30,17 +30,31 @@ datasets: | $(RUN_DIR)
 calibrate: | $(RUN_DIR)
 	$(RUN) -m experiments.calibrate $(LOG)
 
+## Main scenario: power-law cluster, 200 agents, mean degree 6, three conditions
 matrix: | $(RUN_DIR)
-	@for topo in barabasi_albert watts_strogatz erdos_renyi; do \
+	@for cond in "" "--congestion" "--failure_rate 0.10"; do \
+	  echo ">>> MAIN topology=powerlaw_cluster condition=$${cond:-normal}"; \
+	  $(RUN) main.py --multiseed --topology powerlaw_cluster $$cond $(LOG); \
+	done
+
+## Generalisation: five further topology families, same size and degree
+generalization: | $(RUN_DIR)
+	@for topo in barabasi_albert watts_strogatz erdos_renyi sbm tree; do \
 	  for cond in "" "--congestion" "--failure_rate 0.10"; do \
-	    echo ">>> topology=$$topo condition=$${cond:-normal}"; \
+	    echo ">>> GENERALISATION topology=$$topo condition=$${cond:-normal}"; \
 	    $(RUN) main.py --multiseed --topology $$topo $$cond $(LOG); \
 	  done; \
 	done
 
+## Main scenario, normal load: mean degree 10 and 14, and 400 agents
+sweep: | $(RUN_DIR)
+	$(RUN) main.py --multiseed --topology powerlaw_cluster --mean_degree 10 $(LOG)
+	$(RUN) main.py --multiseed --topology powerlaw_cluster --mean_degree 14 $(LOG)
+	$(RUN) main.py --multiseed --topology powerlaw_cluster --num_agents 400 $(LOG)
+
 ## Optional (not part of the paper pipeline): time-varying loads
 dynamic: | $(RUN_DIR)
-	@for topo in barabasi_albert watts_strogatz erdos_renyi; do \
+	@for topo in powerlaw_cluster barabasi_albert watts_strogatz erdos_renyi; do \
 	  echo ">>> topology=$$topo condition=dynamic"; \
 	  $(RUN) main.py --multiseed --topology $$topo --dynamic $(LOG); \
 	done
@@ -51,11 +65,15 @@ ablation: | $(RUN_DIR)
 xai: | $(RUN_DIR)
 	$(RUN) -m experiments.xai_eval $(LOG)
 
-## Ablation on BA with 10% node failure (supervisor revision)
+## Ablation on the main scenario with 10% node failure
 ablation_failure: | $(RUN_DIR)
-	$(RUN) run_ba_failure_ablation.py $(LOG)
+	$(RUN) run_failure_ablation.py $(LOG)
 
-## Larger XAI audit (20 seeds) + SHAP/LIME on DRL-OR-S (supervisor revision)
+## Scorer weights: effective influence + +/-50% sensitivity (main scenario)
+weights: | $(RUN_DIR)
+	$(RUN) run_weight_analysis.py $(LOG)
+
+## Larger XAI audit (20 seeds) + SHAP/LIME on DRL-OR-S
 xai_compare: | $(RUN_DIR)
 	$(RUN) run_xai_comparison.py $(LOG)
 

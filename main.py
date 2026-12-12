@@ -3,7 +3,7 @@ main.py — entry point for GloXRoute experiments.
 
 Usage
 -----
-  # Single seed, BA topology (default)
+  # Single seed, main scenario topology (power-law cluster, 200 agents, mean degree 6)
   python main.py
 
   # Multi-seed (20 seeds, reports mean ± std + Wilcoxon)
@@ -15,8 +15,12 @@ Usage
   # Node-failure scenario
   python main.py --multiseed --failure_rate 0.10
 
-  # Topology sweep
+  # Generalisation topologies
   python main.py --multiseed --topology watts_strogatz
+
+  # Mean-degree sweep and network size
+  python main.py --multiseed --mean_degree 10
+  python main.py --multiseed --num_agents 400
 """
 
 import argparse, logging, os, sys
@@ -35,7 +39,10 @@ def _parse():
     p.add_argument("--multiseed",    action="store_true",
                    help="Run all 20 seeds and report aggregated stats")
     p.add_argument("--topology",     default=None,
-                   choices=["barabasi_albert","watts_strogatz","erdos_renyi"])
+                   choices=["powerlaw_cluster", "barabasi_albert", "watts_strogatz",
+                            "erdos_renyi", "sbm", "tree"])
+    p.add_argument("--mean_degree",  type=int, default=None,
+                   help="Target mean degree of the topology (default: cfg.MEAN_DEGREE = 6)")
     p.add_argument("--num_agents",   type=int, default=None)
     p.add_argument("--num_tasks",    type=int, default=None)
     p.add_argument("--seed",         type=int, default=None)
@@ -57,6 +64,7 @@ def main():
 
     if args.topology:      cfg.TOPOLOGY          = args.topology
     if args.num_agents:    cfg.NUM_AGENTS         = args.num_agents
+    if args.mean_degree:   cfg.MEAN_DEGREE        = args.mean_degree
     if args.num_tasks:     cfg.NUM_TASKS          = args.num_tasks
     if args.seed:          cfg.SEED               = args.seed
     if args.congestion:    cfg.CONGESTION_SCENARIO = True
@@ -65,6 +73,8 @@ def main():
     if args.dynamic:       cfg.DYNAMIC_LOADS      = True
 
     tag_parts = [cfg.TOPOLOGY]
+    if args.num_agents and args.num_agents != 200: tag_parts.append(f"n{cfg.NUM_AGENTS}")
+    if args.mean_degree and args.mean_degree != 6: tag_parts.append(f"d{cfg.MEAN_DEGREE}")
     if cfg.CONGESTION_SCENARIO: tag_parts.append("congestion")
     if cfg.FAILURE_RATE > 0:    tag_parts.append(f"fail{cfg.FAILURE_RATE:.2f}")
     if cfg.DYNAMIC_LOADS:       tag_parts.append("dynamic")

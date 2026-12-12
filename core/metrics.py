@@ -65,21 +65,10 @@ def _shortest_possible_latency(G: nx.Graph, agents: Dict[int, Agent], task: Task
     if not targets:
         return float("inf")
 
-    best = float("inf")
-
-    for target in targets:
-        try:
-            d = nx.shortest_path_length(
-                G,
-                source=task.source,
-                target=target,
-                weight="latency"
-            )
-            best = min(best, float(d))
-        except nx.NetworkXNoPath:
-            continue
-
-    return best
+    # One single-source Dijkstra, then the minimum over the targets (same
+    # result as one search per target, at a fraction of the cost).
+    dist = nx.single_source_dijkstra_path_length(G, task.source, weight="latency")
+    return min((float(dist[t]) for t in targets if t in dist), default=float("inf"))
 
 
 def _avg_load_on_path(agents: Dict[int, Agent], path: List[int]) -> float:

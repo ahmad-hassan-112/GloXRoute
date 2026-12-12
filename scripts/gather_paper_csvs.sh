@@ -36,16 +36,20 @@ cp_file() {
     fi
 }
 
-echo "── MAIN MATRIX (multiseed_all.csv per topology) ──────────────────────"
-cp_file "$RUN/barabasi_albert/multiseed_all.csv"            "ba_normal_multiseed_all.csv"
-cp_file "$RUN/barabasi_albert_congestion/multiseed_all.csv" "ba_congestion_multiseed_all.csv"
-cp_file "$RUN/barabasi_albert_fail0.10/multiseed_all.csv"   "ba_failure_multiseed_all.csv"
-cp_file "$RUN/watts_strogatz/multiseed_all.csv"             "ws_normal_multiseed_all.csv"
-cp_file "$RUN/watts_strogatz_congestion/multiseed_all.csv"  "ws_congestion_multiseed_all.csv"
-cp_file "$RUN/watts_strogatz_fail0.10/multiseed_all.csv"    "ws_failure_multiseed_all.csv"
-cp_file "$RUN/erdos_renyi/multiseed_all.csv"                "er_normal_multiseed_all.csv"
-cp_file "$RUN/erdos_renyi_congestion/multiseed_all.csv"     "er_congestion_multiseed_all.csv"
-cp_file "$RUN/erdos_renyi_fail0.10/multiseed_all.csv"       "er_failure_multiseed_all.csv"
+echo "── MAIN SCENARIO + GENERALISATION (multiseed_all.csv per topology x condition) ──"
+# folder name (as written by main.py)  ->  short name used by make_figures_tables.py
+for pair in powerlaw_cluster:plc barabasi_albert:ba watts_strogatz:ws erdos_renyi:er sbm:sbm tree:tree; do
+    topo="${pair%%:*}"; short="${pair##*:}"
+    cp_file "$RUN/${topo}/multiseed_all.csv"            "${short}_normal_multiseed_all.csv"
+    cp_file "$RUN/${topo}_congestion/multiseed_all.csv" "${short}_congestion_multiseed_all.csv"
+    cp_file "$RUN/${topo}_fail0.10/multiseed_all.csv"   "${short}_failure_multiseed_all.csv"
+done
+
+echo
+echo "── MEAN-DEGREE AND SIZE SWEEP (main scenario, normal) ───────────────"
+cp_file "$RUN/powerlaw_cluster_d10/multiseed_all.csv"   "plc_d10_normal_multiseed_all.csv"
+cp_file "$RUN/powerlaw_cluster_d14/multiseed_all.csv"   "plc_d14_normal_multiseed_all.csv"
+cp_file "$RUN/powerlaw_cluster_n400/multiseed_all.csv"  "plc_n400_normal_multiseed_all.csv"
 
 echo
 echo "── ABLATION ──────────────────────────────────────────────────────────"
@@ -55,11 +59,17 @@ cp_file "$RUN/ablation/ablation_std.csv"    "ablation_std.csv"
 
 
 echo
-echo "── ABLATION UNDER BA FAILURE (supervisor revision) ───────────────────"
-cp_file "$RUN/ablation_ba_failure/ablation_all.csv"           "ablation_failure_all.csv"
-cp_file "$RUN/ablation_ba_failure/ablation_mean.csv"          "ablation_failure_mean.csv"
-cp_file "$RUN/ablation_ba_failure/ablation_std.csv"           "ablation_failure_std.csv"
-cp_file "$RUN/ablation_ba_failure/ablation_paired_tests.csv"  "ablation_failure_paired_tests.csv"
+echo "── ABLATION UNDER 10% NODE FAILURE ───────────────────────────────────"
+cp_file "$RUN/ablation_failure/ablation_all.csv"           "ablation_failure_all.csv"
+cp_file "$RUN/ablation_failure/ablation_mean.csv"          "ablation_failure_mean.csv"
+cp_file "$RUN/ablation_failure/ablation_std.csv"           "ablation_failure_std.csv"
+cp_file "$RUN/ablation_failure/ablation_paired_tests.csv"  "ablation_failure_paired_tests.csv"
+
+echo
+echo "── SCORER WEIGHTS: INFLUENCE AND SENSITIVITY ─────────────────────────"
+cp_file "$RUN/weight_analysis/weights_influence.csv"            "weights_influence.csv"
+cp_file "$RUN/weight_analysis/weights_sensitivity_summary.csv"  "weights_sensitivity_summary.csv"
+cp_file "$RUN/weight_analysis/weights_sensitivity_raw.csv"      "weights_sensitivity_raw.csv"
 
 echo
 echo "── SCALABILITY ───────────────────────────────────────────────────────"

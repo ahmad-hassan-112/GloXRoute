@@ -81,17 +81,20 @@ class ShortestPathRouter(BaseRouter):
         if source_can_solve(agents, task):
             return RouteDecision(path=[task.source], explanation="", extra_overhead=0.0)
 
+        # One single-source Dijkstra gives the shortest effective-cost path
+        # to every capable agent at once (standard implementation; the same
+        # routes as one search per target, at a fraction of the time).
         weight_fn = effective_edge_weight(agents)
+        _, paths = nx.single_source_dijkstra(G, task.source, weight=weight_fn)
         best_path, best_cost = [task.source], float("inf")
 
         for target in capable_nodes(agents, task.required_capability):
-            try:
-                path = nx.shortest_path(G, task.source, target, weight=weight_fn)
-                cost = path_latency(G, agents, path)
-                if cost < best_cost:
-                    best_cost, best_path = cost, path
-            except nx.NetworkXNoPath:
+            path = paths.get(target)
+            if path is None:
                 continue
+            cost = path_latency(G, agents, path)
+            if cost < best_cost:
+                best_cost, best_path = cost, path
 
         return RouteDecision(path=best_path, explanation="", extra_overhead=0.0)
 
@@ -107,21 +110,22 @@ class CentralizedRouter(BaseRouter):
         if source_can_solve(agents, task):
             return RouteDecision(path=[task.source], explanation="", extra_overhead=0.0)
 
+        # One single-source Dijkstra for all candidate destinations
         weight_fn = effective_edge_weight(agents)
+        _, paths = nx.single_source_dijkstra(G, task.source, weight=weight_fn)
         best_path, best_score = [task.source], float("inf")
 
         for target in capable_nodes(agents, task.required_capability):
-            try:
-                path = nx.shortest_path(G, task.source, target, weight=weight_fn)
-                latency         = path_latency(G, agents, path)
-                load_penalty    = agents[target].load       * 5.0
-                rel_bonus       = agents[target].reliability * 3.0
-                res_bonus       = agents[target].resource    * 2.0
-                score           = latency + load_penalty - rel_bonus - res_bonus
-                if score < best_score:
-                    best_score, best_path = score, path
-            except nx.NetworkXNoPath:
+            path = paths.get(target)
+            if path is None:
                 continue
+            latency         = path_latency(G, agents, path)
+            load_penalty    = agents[target].load       * 5.0
+            rel_bonus       = agents[target].reliability * 3.0
+            res_bonus       = agents[target].resource    * 2.0
+            score           = latency + load_penalty - rel_bonus - res_bonus
+            if score < best_score:
+                best_score, best_path = score, path
 
         # Fixed overhead: Centralized must query the full network
         return RouteDecision(path=best_path, explanation="", extra_overhead=float(len(G.nodes())))

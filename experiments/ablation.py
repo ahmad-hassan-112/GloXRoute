@@ -117,6 +117,19 @@ def run_ablation_seed(seed: int, topology: str, num_agents: int, num_tasks: int,
         protocol_mismatch_rate= ("protocol_mismatch_rate", "mean"),
         deadline_miss_rate    = ("deadline_miss", "mean"),
     ).reset_index()
+    # Protocol mismatch over successfully delivered tasks only: a variant that
+    # fails often can show a low per-hop mismatch simply by taking short,
+    # local hops, so this column is reported next to the all-task rate.
+    ok = routing_df[routing_df["success"].astype(bool)]
+    agg = agg.merge(ok.groupby("method")["protocol_mismatch_rate"].mean()
+                    .rename("protocol_mismatch_rate_success").reset_index(),
+                    on="method", how="left")
+    # Protocol crossings per task (mismatched hops, not a per-hop rate): a
+    # long path padded with same-protocol hops lowers the per-hop rate even
+    # when the task crosses as many protocol boundaries or more.
+    routing_df = routing_df.assign(protocol_crossings=routing_df["protocol_mismatch_rate"] * routing_df["hops"])
+    agg = agg.merge(routing_df.groupby("method")["protocol_crossings"].mean()
+                    .rename("protocol_crossings_per_task").reset_index(), on="method", how="left")
 
     # overhead reported separately (as in the main experiment); remaining
     # weights keep their ratios

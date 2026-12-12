@@ -228,7 +228,7 @@ class DRLORSRouter:
     def prepare(self, G, agents):
         """Train (or fetch the cached policy) before evaluation."""
         from core import config as cfg
-        key = (self.topology, self.num_agents, cfg.CONGESTION_SCENARIO,
+        key = (self.topology, self.num_agents, cfg.MEAN_DEGREE, cfg.CONGESTION_SCENARIO,
                round(cfg.FAILURE_RATE, 4), self.train_mode,
                self.eval_seed if self.train_mode == "same_graph" else None)
         if key in _POLICY_CACHE:
