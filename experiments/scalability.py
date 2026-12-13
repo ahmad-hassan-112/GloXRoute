@@ -262,7 +262,9 @@ def run_scalability(
         ~df["source_capable"]
     ].copy()
 
-
+    # effective latency describes delivered tasks only (see experiment.py)
+    routing_df["effective_latency"] = routing_df["effective_latency"].astype(float)
+    routing_df.loc[~routing_df["success"].astype(bool), "effective_latency"] = np.nan
 
     agg = routing_df.groupby(
         [

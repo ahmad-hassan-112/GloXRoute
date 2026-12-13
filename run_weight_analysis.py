@@ -114,8 +114,8 @@ def _run_seed(seed, settings, topology, num_agents, num_tasks):
         out.append(dict(setting=name, kind=kind, seed=seed,
                         route_unchanged=float(same),
                         deadline_miss_rate=float(routing["deadline_miss"].mean()),
-                        avg_effective_latency=float(routing["effective_latency"]
-                                                    .replace([np.inf, -np.inf], np.nan).mean()),
+                        avg_effective_latency=float(routing.loc[routing["success"].astype(bool), "effective_latency"]
+                                                    .replace([np.inf, -np.inf], np.nan).mean()),   # delivered tasks
                         success_rate=float(routing["success"].mean()),
                         **{f"w_{f}": w[f] for f in FEATURES}))
     return pd.DataFrame(spreads), pd.DataFrame(out)

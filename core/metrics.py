@@ -224,7 +224,13 @@ def evaluate_route(
     # deadline_factor x best achievable EXPECTED latency.
     best_effective = shortest_capability_latency(G, agents, task)
     realised = realised_latency(G, agents, task, path)
-    if math.isinf(best_effective) or math.isinf(realised):
+    # A task that is not delivered to a live agent with the required
+    # capability can never meet its deadline. Without this rule a route that
+    # stops early (a dead end or a give-up after a few short hops) was judged
+    # on the delay of its partial path and could count as "on time".
+    if not success:
+        deadline_miss = True
+    elif math.isinf(best_effective) or math.isinf(realised):
         deadline_miss = True
     elif best_effective <= 0.0:
         deadline_miss = False

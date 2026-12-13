@@ -335,12 +335,20 @@ class GloXRouteExperiment:
         Explainability reported separately — NOT included in routing score.
         """
         routing_df = df[~df["source_capable"]].copy()
+        # Latency-type metrics describe DELIVERED tasks only: the delay of a
+        # partial path that never reached a capable agent is not a delivery time.
+        # Undelivered tasks are counted in success_rate and (as misses) in
+        # deadline_miss_rate instead.
+        _lat_cols = [c for c in ("latency", "realised_latency", "effective_latency", "path_stretch")
+                     if c in routing_df.columns]
+        routing_df[_lat_cols] = routing_df[_lat_cols].astype(float)
+        routing_df.loc[~routing_df["success"].astype(bool), _lat_cols] = np.nan
 
         agg = routing_df.groupby("method").agg(
             success_rate          = ("success", "mean"),
             avg_latency           = ("latency", "mean"),
             median_latency        = ("latency", "median"),
-            p95_latency           = ("latency", lambda x: np.percentile(x, 95)),
+            p95_latency           = ("latency", lambda x: np.nanpercentile(x, 95) if x.notna().any() else np.nan),
             avg_realised_latency  = ("realised_latency", "mean"),
         avg_effective_latency = ("effective_latency",
                                      lambda x: x.replace([np.inf,-np.inf], np.nan).dropna().mean()),

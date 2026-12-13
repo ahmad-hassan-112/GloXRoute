@@ -43,8 +43,9 @@ Tables
 
 Units
 -----
-    latency / effective latency / decision time : ms
-    deadline miss, success, protocol mismatch   : %  (tables) / fraction (CSV)
+    latency / effective latency / decision time : ms (latencies over DELIVERED tasks)
+    deadline miss, success, protocol mismatch   : %  (tables) / fraction (CSV);
+                                                  an undelivered task counts as a deadline miss
     control overhead                            : messages per task
     protocol crossings                          : mismatched hops per task
     composite routing score                     : dimensionless, 0-1
@@ -716,10 +717,10 @@ def fig16_weights(data_dir, out_dir):
 # ════════════════════════════════════════════════════════════════════════════
 UNITS = {"routing_score": ("composite score", "0-1", 1, 4),
          "deadline_miss_rate": ("deadline miss rate", "%", 100, 2),
-         "avg_effective_latency": ("effective latency", "ms", 1, 3),
-         "avg_latency": ("latency", "ms", 1, 3),
+         "avg_effective_latency": ("effective latency, delivered tasks", "ms", 1, 3),
+         "avg_latency": ("latency, delivered tasks", "ms", 1, 3),
          "avg_overhead": ("control overhead", "msgs/task", 1, 3),
-         "avg_path_stretch": ("path stretch", "ratio", 1, 3),
+         "avg_path_stretch": ("path stretch, delivered tasks", "ratio", 1, 3),
          "avg_hops": ("hops", "hops/task", 1, 3),
          "protocol_mismatch_rate": ("protocol mismatch", "% of hops", 100, 2),
          "protocol_mismatch_rate_success": ("protocol mismatch, delivered tasks", "% of hops", 100, 2),

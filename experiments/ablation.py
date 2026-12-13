@@ -106,10 +106,19 @@ def run_ablation_seed(seed: int, topology: str, num_agents: int, num_tasks: int,
 
     # Summarise
     routing_df = df[~df["source_capable"]].copy()
+    # Latency-type metrics describe DELIVERED tasks only: the delay of a
+    # partial path that never reached a capable agent is not a delivery time.
+    # Undelivered tasks are counted in success_rate and (as misses) in
+    # deadline_miss_rate instead.
+    _lat_cols = [c for c in ("latency", "realised_latency", "effective_latency", "path_stretch")
+                 if c in routing_df.columns]
+    routing_df[_lat_cols] = routing_df[_lat_cols].astype(float)
+    routing_df.loc[~routing_df["success"].astype(bool), _lat_cols] = np.nan
     agg = routing_df.groupby("method").agg(
         success_rate          = ("success", "mean"),
         avg_latency           = ("latency", "mean"),
-        avg_effective_latency = ("effective_latency", "mean"),
+        avg_effective_latency = ("effective_latency",
+                                 lambda x: x.replace([np.inf, -np.inf], np.nan).mean()),
         avg_hops              = ("hops", "mean"),
         avg_overhead          = ("communication_overhead", "mean"),
         avg_path_stretch      = ("path_stretch", lambda x: x.dropna().mean()),

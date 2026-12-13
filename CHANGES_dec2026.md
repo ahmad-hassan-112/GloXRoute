@@ -67,3 +67,15 @@ Unzip in the `Experiments` folder (repo root), replacing existing files, then
 - GloXRoute ranks first on PLC, BA, WS, ER and SBM, but not on trees (DPQ is best there).
 - GloXRoute's control overhead grows with network size (about 112 messages per task at
   200 agents, compared with about 57 at 100).
+
+## Fix (12 December 2026): undelivered tasks and the deadline metric
+- `core/metrics.py`: a task that is not delivered to a live agent with the required
+  capability now always counts as a deadline miss. Before, the deadline was checked
+  against the delay of the partial path, so a route that stopped early could count as
+  "on time" (e.g. DPQ on trees: 39% delivered but 8% deadline miss, stretch 0.63).
+- `experiments/experiment.py`, `experiments/ablation.py`, `experiments/scalability.py`,
+  `run_weight_analysis.py`: latency, effective latency and path stretch are averaged over
+  DELIVERED tasks only (reported next to the success rate).
+- Results with ~100% delivery for every method (e.g. PLC-normal) are unchanged; trees,
+  SBM, the 10% failure runs and the "without coordinator" ablation change.
+- All experiments must be rerun: `make all`.
