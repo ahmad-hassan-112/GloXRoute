@@ -52,6 +52,17 @@ cp_file "$RUN/powerlaw_cluster_d14/multiseed_all.csv"   "plc_d14_normal_multisee
 cp_file "$RUN/powerlaw_cluster_n400/multiseed_all.csv"  "plc_n400_normal_multiseed_all.csv"
 
 echo
+echo "── REVIEW ROUND (Dec 2026): oracle, coordinator-only, grouped ablation, refresh, deadline ──"
+for f in reference_all reference_mean reference_paired_vs_GloXRoute; do
+    cp_file "$RUN/extra/reference/${f}.csv" "${f}.csv"
+done
+for f in refresh_all refresh_mean; do
+    cp_file "$RUN/extra/refresh/${f}.csv" "${f}.csv"
+done
+for f in deadline_all deadline_mean deadline_paired_vs_GloXRoute; do
+    cp_file "$RUN/extra/deadline/${f}.csv" "${f}.csv"
+done
+
 echo "── ABLATION ──────────────────────────────────────────────────────────"
 cp_file "$RUN/ablation/ablation_all.csv"    "ablation_all.csv"
 cp_file "$RUN/ablation/ablation_mean.csv"   "ablation_mean.csv"

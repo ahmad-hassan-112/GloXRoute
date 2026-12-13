@@ -36,10 +36,16 @@ Figures (PDF + PNG)
     fig14_generalization         -- every method on every topology family
     fig15_degree_size            -- mean-degree sweep and network size (main scenario)
     fig16_weights                -- effective influence and sensitivity of the scorer weights
+    fig17_reference              -- GloXRoute vs coordinator-only, effective-cost oracle, ShortestPath
+    fig18_grouped_ablation       -- paired difference from GloXRoute: oracle, coordinator-only, grouped ablations
+    fig19_refresh                -- coordinator refresh interval: overhead vs route quality (static/dynamic loads)
+    fig20_deadline               -- deadline miss rate at fixed deadline factors (with/without deadline filter)
 
 Tables
 ------
     <out>/tables_output.txt      (every quantity is printed with its unit)
+    <out>/review_tables_output.txt   review-round tables (reference, refresh, deadline)
+    <out>/review_*_summary.csv, review_*_paired.csv   the same numbers as CSV
 
 Units
 -----
@@ -65,6 +71,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from scipy import stats
+from core.stats_utils import exact_wilcoxon   # exact p-values with ties (Dec 2026)
 
 # ════════════════════════════════════════════════════════════════════════════
 # Style and constants
@@ -713,6 +720,331 @@ def fig16_weights(data_dir, out_dir):
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# Review round (Dec 2026): oracle, coordinator-only, grouped ablation,
+# coordinator refresh interval, fixed deadlines  (run_extra_experiments.py)
+# Everything is computed from the per-seed *_all.csv files, so the means,
+# confidence intervals and p-values below never depend on the *_mean.csv files.
+# ════════════════════════════════════════════════════════════════════════════
+REVIEW_LABEL = {
+    "GloXRoute": "GloXRoute",
+    "Ref_CoordinatorOnly": "Coordinator-only",
+    "Ref_EffectiveCostOracle": "Oracle (effective cost)",
+    "ShortestPath": "ShortestPath",
+    "GloXRoute_NoDeadlineFilter": "GloXRoute, no deadline filter",
+    "Grp_Guidance": "Guidance terms only",
+    "Grp_Guidance+Cap": "Guidance + capability",
+    "Grp_Guidance+Cap+Load": "Guidance + capability + load",
+    "Grp_Guidance+Cap+Rel": "Guidance + capability + reliability",
+    "Grp_Guidance+Cap+Proto": "Guidance + capability + protocol",
+}
+REVIEW_COLORS = {
+    "GloXRoute": "#1F4E79", "Ref_CoordinatorOnly": "#00897B",
+    "Ref_EffectiveCostOracle": "#000000", "ShortestPath": "#C00000",
+    "GloXRoute_NoDeadlineFilter": "#E65100",
+}
+REF_MAIN = ["GloXRoute", "Ref_CoordinatorOnly", "Ref_EffectiveCostOracle", "ShortestPath"]
+REF_DIFF = ["Ref_CoordinatorOnly", "Ref_EffectiveCostOracle", "Grp_Guidance", "Grp_Guidance+Cap",
+            "Grp_Guidance+Cap+Load", "Grp_Guidance+Cap+Rel", "Grp_Guidance+Cap+Proto", "ShortestPath"]
+DL_METHODS = ["GloXRoute", "GloXRoute_NoDeadlineFilter", "Ref_CoordinatorOnly",
+              "Ref_EffectiveCostOracle", "ShortestPath"]
+REVIEW_METRICS = ["deadline_miss_rate", "avg_effective_latency", "avg_path_stretch",
+                  "protocol_crossings_per_task", "avg_overhead", "routing_score"]
+
+
+def load_review(data_dir, name):
+    """Per-seed rows of one review experiment, or None if the CSV is missing."""
+    path = Path(data_dir) / f"{name}_all.csv"
+    if not path.exists():
+        print(f"  WARNING: {path.name} not found — review-round {name} figure/table skipped")
+        return None
+    d = pd.read_csv(path)
+    d["routing_score"] = composite(d)          # always the paper formula
+    return d
+
+
+def _mean_ci(df, keys, metric):
+    g = df.groupby(keys)[metric]
+    return g.mean(), g.apply(lambda x: ci95(x.values)), g.size()
+
+
+def review_paired(df, keys, ref="GloXRoute", metrics=("deadline_miss_rate", "avg_effective_latency",
+                                                       "routing_score", "avg_overhead")):
+    """Paired differences (method − ref) per group: mean, t-based 95% CI, exact two-sided Wilcoxon p."""
+    rows = []
+    for key, grp in df.groupby(keys):
+        key = key if isinstance(key, tuple) else (key,)
+        r = grp[grp.method == ref].set_index("seed")
+        if r.empty:
+            continue
+        for m, x in grp.groupby("method"):
+            if m == ref:
+                continue
+            x = x.set_index("seed").reindex(r.index)
+            for met in metrics:
+                dlt = (x[met] - r[met]).dropna().values
+                n = len(dlt)
+                try:
+                    pv = exact_wilcoxon(dlt) if n > 0 else np.nan
+                except ValueError:
+                    pv = np.nan
+                rows.append(dict(zip(keys, key), method=m, metric=met, n_seeds=n,
+                                 mean_diff=dlt.mean() if n else np.nan,
+                                 ci95=ci95(dlt), p_exact_two_sided=pv,
+                                 seeds_method_lower=int((dlt < 0).sum()),
+                                 seeds_method_higher=int((dlt > 0).sum())))
+    return pd.DataFrame(rows)
+
+
+def fig17_reference(ref_df, out_dir):
+    """GloXRoute vs coordinator-only, the effective-cost oracle and ShortestPath (main scenario).
+    Bars are means over seeds. No error bars: the spread between seeds (different graphs) is much
+    larger than the differences between methods on the same graph; paired 95% CIs are in fig18."""
+    if ref_df is None:
+        return
+    conds = [c for c in COND_ORDER if c in set(ref_df.condition)]
+    meths = [m for m in REF_MAIN if m in set(ref_df.method)]
+    panels = [("deadline_miss_rate", "deadline miss rate (%)", 100, "(a) Deadline miss rate"),
+              ("avg_effective_latency", "effective latency (ms)", 1, "(b) Effective latency, delivered tasks"),
+              ("avg_overhead", "control overhead (msgs/task)", 1, "(c) Control overhead")]
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    x = np.arange(len(conds)); w = 0.8 / len(meths)
+    for ax, (met, ylab, sc, title) in zip(axes, panels):
+        mu, ci, _ = _mean_ci(ref_df, ["condition", "method"], met)
+        for j, m in enumerate(meths):
+            v = [sc * mu.get((c, m), np.nan) for c in conds]
+            e = [sc * ci.get((c, m), np.nan) for c in conds]
+            ax.bar(x + j * w - 0.4 + w / 2, v, width=w * 0.9,
+                   color=REVIEW_COLORS[m], label=REVIEW_LABEL[m], zorder=3)
+        ax.set_xticks(x); ax.set_xticklabels(conds)
+        ax.set_ylabel(ylab); ax.set_title(title, fontweight="bold", fontsize=10)
+        if met == "avg_effective_latency":
+            vals = [sc * mu.get((c, m), np.nan) for c in conds for m in meths]
+            lo, hi = np.nanmin(vals), np.nanmax(vals); pad = (hi - lo) * 0.3 or 0.5
+            ax.set_ylim(max(0, lo - pad), hi + pad)
+    axes[1].legend(ncol=len(meths), fontsize=9, loc="upper center", bbox_to_anchor=(0.5, -0.12))
+    fig.tight_layout()
+    save(fig, out_dir, "fig17_reference")
+
+
+def fig18_grouped_ablation(ref_df, out_dir):
+    """Paired difference from full GloXRoute (95% CI): coordinator-only, oracle, grouped ablations."""
+    if ref_df is None:
+        return
+    pv = review_paired(ref_df, ["condition"])
+    conds = [c for c in COND_ORDER if c in set(ref_df.condition)]
+    meths = [m for m in REF_DIFF if m in set(pv.method)]
+    panels = [("deadline_miss_rate", "Δ deadline miss vs. GloXRoute (pp)", 100),
+              ("avg_effective_latency", "Δ effective latency vs. GloXRoute (ms)", 1)]
+    cond_col = {"normal": "#1F4E79", "congestion": "#E65100", "failure": "#808080"}
+    fig, axes = plt.subplots(1, 2, figsize=(15, 5.5), sharey=True)
+    y = np.arange(len(meths)); h = 0.8 / len(conds)
+    for ax, (met, xlab, sc) in zip(axes, panels):
+        for k, c in enumerate(conds):
+            s = pv[(pv.metric == met) & (pv.condition == c)].set_index("method")
+            v = [sc * s.mean_diff.get(m, np.nan) for m in meths]
+            e = [sc * s.ci95.get(m, np.nan) for m in meths]
+            ax.barh(y + k * h - 0.4 + h / 2, v, height=h * 0.9, xerr=e, capsize=2,
+                    color=cond_col.get(c, "0.5"), label=c, zorder=3, error_kw=dict(lw=0.7))
+        ax.axvline(0, color="0.2", lw=0.9)
+        ax.set_xlabel(xlab)
+    axes[0].set_yticks(y); axes[0].set_yticklabels([REVIEW_LABEL[m] for m in meths])
+    axes[0].invert_yaxis()
+    axes[0].legend(fontsize=9, title="condition")
+    axes[0].set_title("(a) Deadline miss rate", fontweight="bold", fontsize=10)
+    axes[1].set_title("(b) Effective latency, delivered tasks", fontweight="bold", fontsize=10)
+    fig.tight_layout()
+    save(fig, out_dir, "fig18_grouped_ablation")
+
+
+def fig19_refresh(rf_df, out_dir):
+    """Coordinator refresh interval: control overhead (a) and the price of stale coordinator state,
+    as paired differences from the effective-cost oracle on the same seed and load trajectory (b, c)."""
+    if rf_df is None:
+        return
+    orc = rf_df[rf_df.method == "Ref_EffectiveCostOracle"].set_index(["loads", "seed"])
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    panels = [(axes[0], "avg_overhead", 1, False, "control overhead (msgs/task)", "(a) Control overhead"),
+              (axes[1], "avg_effective_latency", 1, True, "Δ effective latency vs. oracle (ms, 95% CI)",
+               "(b) Effective latency, difference from oracle"),
+              (axes[2], "deadline_miss_rate", 100, True, "Δ deadline miss vs. oracle (pp, 95% CI)",
+               "(c) Deadline miss rate, difference from oracle")]
+    for ax, met, sc, diff, ylab, title in panels:
+        for loads, ls in [("static", "-"), ("dynamic", "--")]:
+            for m, mk in [("GloXRoute", "o"), ("Ref_CoordinatorOnly", "s")]:
+                d = rf_df[(rf_df.loads == loads) & (rf_df.method == m) & (rf_df.refresh_interval > 0)]
+                if d.empty:
+                    continue
+                pts, v, e = [], [], []
+                for iv, g in d.groupby("refresh_interval"):
+                    vals = g.set_index("seed")[met]
+                    if diff:
+                        ref = orc[met].xs(loads, level="loads").reindex(vals.index)
+                        vals = vals - ref
+                    vals = vals.dropna().values
+                    pts.append(iv); v.append(sc * vals.mean()); e.append(sc * ci95(vals))
+                ax.errorbar(pts, v, yerr=e, fmt=mk + ls, color=REVIEW_COLORS[m], ms=5, capsize=2, lw=1.2,
+                            label=f"{REVIEW_LABEL[m]}, {loads} loads")
+            if not diff and loads in orc.index.get_level_values(0):
+                ax.axhline(sc * orc[met].xs(loads, level="loads").mean(), color="black", ls=ls, lw=0.9,
+                           label=f"Oracle (fresh state every task), {loads} loads")
+        if diff:
+            ax.axhline(0, color="black", lw=0.9)
+        ax.set_xscale("log"); ax.set_xticks([1, 5, 10, 20, 50, 100])
+        ax.get_xaxis().set_major_formatter(mticker.ScalarFormatter())
+        ax.set_xlabel("coordinator refresh interval (routing decisions)")
+        ax.set_ylabel(ylab); ax.set_title(title, fontweight="bold", fontsize=10)
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, ncol=3, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout()
+    save(fig, out_dir, "fig19_refresh")
+
+
+def fig20_deadline(dl_df, out_dir):
+    """Deadline miss rate when every task gets the same deadline factor."""
+    if dl_df is None:
+        return
+    conds = [c for c in ["normal", "congestion"] if c in set(dl_df.condition)]
+    meths = [m for m in DL_METHODS if m in set(dl_df.method)]
+    marks = {"GloXRoute": "o", "GloXRoute_NoDeadlineFilter": "x", "Ref_CoordinatorOnly": "s",
+             "Ref_EffectiveCostOracle": "^", "ShortestPath": "D"}
+    styles = {"GloXRoute_NoDeadlineFilter": "--", "Ref_EffectiveCostOracle": ":"}
+    fig, axes = plt.subplots(1, len(conds), figsize=(6.5 * len(conds), 4.8), sharey=True, squeeze=False)
+    mu, ci, _ = _mean_ci(dl_df, ["condition", "deadline_factor", "method"], "deadline_miss_rate")
+    for ax, c in zip(axes[0], conds):
+        for m in meths:
+            fs = sorted(f for (cc, f, mm) in mu.index if cc == c and mm == m)
+            ax.errorbar(fs, [100 * mu[(c, f, m)] for f in fs], yerr=[100 * ci[(c, f, m)] for f in fs],
+                        fmt=marks[m] + styles.get(m, "-"), color=REVIEW_COLORS[m], ms=5, capsize=2,
+                        lw=1.2, label=REVIEW_LABEL[m])
+        ax.set_xlabel("deadline factor δ (same for every task)")
+        ax.set_title(f"({'ab'[conds.index(c)]}) {c}", fontweight="bold", fontsize=10)
+    axes[0][0].set_ylabel("deadline miss rate (%)")
+    axes[0][-1].legend(fontsize=9)
+    fig.tight_layout()
+    save(fig, out_dir, "fig20_deadline")
+
+
+def print_review_tables(ref_df, rf_df, dl_df, out_dir):
+    """Text tables with units, plus tidy CSVs for building the LaTeX tables."""
+    if ref_df is None and rf_df is None and dl_df is None:
+        return
+    lines = []
+    def p(s=""): lines.append(s)
+    out_dir = Path(out_dir)
+
+    def fmt(met, m, c):
+        _, _, sc, nd = UNITS[met]
+        return f"{sc * m:.{nd}f} ± {sc * c:.{nd}f}"
+
+    def summary(df, keys, methods):
+        rows = []
+        for key, g in df.groupby(keys + ["method"]):
+            if g.method.iloc[0] not in methods:
+                continue
+            row = dict(zip(keys + ["method"], key))
+            row["label"] = REVIEW_LABEL.get(row["method"], row["method"])
+            row["n_seeds"] = g.seed.nunique()
+            for met in REVIEW_METRICS:
+                row[met] = g[met].mean(); row[met + "_ci95"] = ci95(g[met].values)
+            rows.append(row)
+        return pd.DataFrame(rows)
+
+    p("Review-round experiments (main scenario: PLC, 200 agents). Mean ± 95% CI (t distribution) over seeds.")
+    p("Paired tests: method − GloXRoute per seed, exact two-sided Wilcoxon signed-rank (ties handled exactly).")
+    p()
+
+    if ref_df is not None:
+        meths = [m for m in REF_MAIN + REF_DIFF if m in set(ref_df.method)]
+        meths = ["GloXRoute"] + [m for m in dict.fromkeys(meths) if m != "GloXRoute"]
+        sm = summary(ref_df, ["condition"], meths)
+        sm.to_csv(out_dir / "review_reference_summary.csv", index=False)
+        pv = review_paired(ref_df, ["condition"])
+        pv.to_csv(out_dir / "review_reference_paired.csv", index=False)
+        for c in [c for c in COND_ORDER if c in set(sm.condition)]:
+            p("=" * 78); p(f"TABLE: REFERENCE COMPARISON — {c} ({ref_df.seed.nunique()} seeds)"); p("=" * 78)
+            p(f"  {'method':38s} {'deadline miss (%)':>18s} {'eff. latency (ms)':>18s} "
+              f"{'overhead (msgs/task)':>21s} {'composite (0-1)':>17s}")
+            s = sm[sm.condition == c].set_index("method")
+            for m in meths:
+                if m not in s.index:
+                    continue
+                r = s.loc[m]
+                p(f"  {REVIEW_LABEL[m]:38s} {fmt('deadline_miss_rate', r.deadline_miss_rate, r.deadline_miss_rate_ci95):>18s} "
+                  f"{fmt('avg_effective_latency', r.avg_effective_latency, r.avg_effective_latency_ci95):>18s} "
+                  f"{fmt('avg_overhead', r.avg_overhead, r.avg_overhead_ci95):>21s} "
+                  f"{fmt('routing_score', r.routing_score, r.routing_score_ci95):>17s}")
+            p()
+            p(f"  Paired vs GloXRoute ({c}): Δ = method − GloXRoute, 95% CI, exact p, seeds method lower/higher")
+            q = pv[pv.condition == c]
+            for m in meths[1:]:
+                for met, sc, unit in [("deadline_miss_rate", 100, "pp"), ("avg_effective_latency", 1, "ms")]:
+                    r = q[(q.method == m) & (q.metric == met)]
+                    if r.empty:
+                        continue
+                    r = r.iloc[0]
+                    p(f"    {REVIEW_LABEL[m]:38s} Δ {UNITS[met][0].split(',')[0]:18s} "
+                      f"{sc * r.mean_diff:+8.3f} {unit} (±{sc * r.ci95:.3f})  p={r.p_exact_two_sided:.3g}  "
+                      f"lower/higher {r.seeds_method_lower}/{r.seeds_method_higher}")
+            p()
+
+    if rf_df is not None:
+        rows = []
+        for (loads, iv, m), g in rf_df.groupby(["loads", "refresh_interval", "method"]):
+            rows.append(dict(loads=loads, refresh_interval=iv, method=m, label=REVIEW_LABEL.get(m, m),
+                             n_seeds=g.seed.nunique(),
+                             **{k: g[k].mean() for k in REVIEW_METRICS},
+                             **{k + "_ci95": ci95(g[k].values) for k in REVIEW_METRICS}))
+        rs = pd.DataFrame(rows)
+        rs.to_csv(out_dir / "review_refresh_summary.csv", index=False)
+        for loads in ["static", "dynamic"]:
+            s = rs[rs.loads == loads]
+            if s.empty:
+                continue
+            p("=" * 78); p(f"TABLE: COORDINATOR REFRESH INTERVAL — {loads} loads ({rf_df.seed.nunique()} seeds; "
+                           "interval 0 = oracle, fresh state every task)"); p("=" * 78)
+            p(f"  {'method':26s} {'interval':>8s} {'overhead (msgs/task)':>21s} {'eff. latency (ms)':>18s} "
+              f"{'deadline miss (%)':>18s}")
+            for _, r in s.sort_values(["method", "refresh_interval"]).iterrows():
+                p(f"  {r.label:26s} {int(r.refresh_interval):8d} "
+                  f"{fmt('avg_overhead', r.avg_overhead, r.avg_overhead_ci95):>21s} "
+                  f"{fmt('avg_effective_latency', r.avg_effective_latency, r.avg_effective_latency_ci95):>18s} "
+                  f"{fmt('deadline_miss_rate', r.deadline_miss_rate, r.deadline_miss_rate_ci95):>18s}")
+            p()
+
+    if dl_df is not None:
+        meths = [m for m in DL_METHODS if m in set(dl_df.method)]
+        sm = summary(dl_df, ["condition", "deadline_factor"], meths)
+        sm.to_csv(out_dir / "review_deadline_summary.csv", index=False)
+        pv = review_paired(dl_df, ["condition", "deadline_factor"])
+        pv.to_csv(out_dir / "review_deadline_paired.csv", index=False)
+        for c in [c for c in ["normal", "congestion"] if c in set(sm.condition)]:
+            p("=" * 78); p(f"TABLE: FIXED DEADLINE FACTOR — {c}; deadline miss rate (%) ({dl_df.seed.nunique()} seeds)")
+            p("=" * 78)
+            s = sm[sm.condition == c]
+            fs = sorted(s.deadline_factor.unique())
+            p(f"  {'method':32s}" + "".join(f"{'δ=' + format(f, '.2f'):>16s}" for f in fs))
+            for m in meths:
+                t = s[s.method == m].set_index("deadline_factor")
+                p(f"  {REVIEW_LABEL[m]:32s}" + "".join(
+                    f"{fmt('deadline_miss_rate', t.deadline_miss_rate[f], t.deadline_miss_rate_ci95[f]):>16s}"
+                    if f in t.index else f"{'':>16s}" for f in fs))
+            q = pv[(pv.condition == c) & (pv.metric == "deadline_miss_rate")
+                   & (pv.method == "GloXRoute_NoDeadlineFilter")]
+            if not q.empty:
+                p("\n  Deadline filter effect (no filter − GloXRoute), deadline miss in pp:")
+                for _, r in q.sort_values("deadline_factor").iterrows():
+                    p(f"    δ={r.deadline_factor:.2f}: {100 * r.mean_diff:+.3f} pp (±{100 * r.ci95:.3f})  "
+                      f"p={r.p_exact_two_sided:.3g}  seeds lower/higher {r.seeds_method_lower}/{r.seeds_method_higher}")
+            p()
+
+    out = "\n".join(lines)
+    (out_dir / "review_tables_output.txt").write_text(out)
+    print(out)
+    print(f"\n  Review tables written to {out_dir / 'review_tables_output.txt'} "
+          "(+ review_*_summary.csv / review_*_paired.csv)")
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # Tables (every quantity printed with its unit)
 # ════════════════════════════════════════════════════════════════════════════
 UNITS = {"routing_score": ("composite score", "0-1", 1, 4),
@@ -750,7 +1082,7 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
             if len(a) < 2 or b.isna().any():
                 continue
             try:
-                pv = stats.wilcoxon(a.values, b.values, alternative=alt).pvalue
+                pv = exact_wilcoxon(a.values, b.values, alternative=alt)
             except ValueError:
                 pv = 1.0
             diff = a.values - b.values; sd = diff.std(ddof=1)
@@ -889,7 +1221,7 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
                     continue
                 dlt = (x[c] - full[c]) * UNITS[c][2]
                 try:
-                    pv = stats.wilcoxon(full[c].values, x[c].values).pvalue if (dlt != 0).any() else float("nan")
+                    pv = exact_wilcoxon(full[c].values, x[c].values) if (dlt != 0).any() else float("nan")
                 except ValueError:
                     pv = float("nan")
                 unit = "pp" if UNITS[c][1] == "%" else UNITS[c][1]     # differences of rates: percentage points
@@ -1012,8 +1344,18 @@ def main():
     fig15_degree_size(sweep_df, out_dir)
     fig16_weights(data_dir, out_dir)
 
+    ref_df = load_review(data_dir, "reference")
+    rf_df = load_review(data_dir, "refresh")
+    dl_df = load_review(data_dir, "deadline")
+    fig17_reference(ref_df, out_dir)
+    fig18_grouped_ablation(ref_df, out_dir)
+    fig19_refresh(rf_df, out_dir)
+    fig20_deadline(dl_df, out_dir)
+
     print("\nComputing tables...")
     print_tables(all_df, sweep_df, data_dir, str(out_dir / "tables_output.txt"))
+    print("\nComputing review-round tables...")
+    print_review_tables(ref_df, rf_df, dl_df, out_dir)
     print(f"\nAll done. Figures and tables in: {out_dir}/")
     print("Note: fig1_architecture.pdf is not generated; copy it into the figs folder yourself.")
 

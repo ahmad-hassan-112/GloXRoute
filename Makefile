@@ -8,13 +8,13 @@ RUN_DIR ?= outputs/$(RUN_TS)
 RUN      = GLOXROUTE_RUN_DIR=$(RUN_DIR) $(PYTHON)
 LOG      = 2>&1 | tee -a $(RUN_DIR)/run.log
 
-.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability paper figures clean
+.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability extra review paper figures clean
 
 ## Full pipeline: experiments + paper CSVs + figures/tables
 all: all_modes paper
 
 ## Experiments only: main scenario, generalisation, sweep, ablations, XAI, weights, scalability
-all_modes: datasets calibrate matrix generalization sweep ablation ablation_failure xai xai_compare weights scalability
+all_modes: datasets calibrate matrix generalization sweep ablation ablation_failure xai xai_compare weights scalability extra
 	@date +%Y-%m-%d_%H-%M-%S > $(RUN_DIR)/run_finished_at.txt
 	@echo "Done. All results saved under $(RUN_DIR)"
 
@@ -79,6 +79,18 @@ xai_compare: | $(RUN_DIR)
 
 scalability: | $(RUN_DIR)
 	$(RUN) -m experiments.scalability $(LOG)
+
+## Review round (Dec 2026): effective-cost oracle, coordinator-only, grouped
+## ablation, refresh-interval sweep, deadline-tightness sweep (main scenario)
+extra: | $(RUN_DIR)
+	$(RUN) run_extra_experiments.py all --out_dir $(RUN_DIR)/extra $(LOG)
+
+## Only what the Dec 2026 code changes affect (about 2 hours):
+## new analysis experiments, the explanation audit with the exact
+## counterfactual, and the weight analysis with the merged load term.
+## The main matrix does not need to be rerun: routes are unchanged.
+review: extra xai xai_compare weights
+	@echo "Done. Review-round results saved under $(RUN_DIR)"
 
 ## Collect paper CSVs from the run and rebuild all figures and tables
 paper:

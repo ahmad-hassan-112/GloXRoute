@@ -13,7 +13,7 @@ cfg.FAILURE_RATE = 0.10
 cfg.CONGESTION_SCENARIO = False
 
 import pandas as pd
-from scipy.stats import wilcoxon
+from core.stats_utils import exact_wilcoxon   # exact p-values with ties
 from experiments import ablation          # imports core.network_builder now
 import core.network_builder as nb
 assert nb.FAILURE_RATE == 0.10, "failure rate not applied; run from repo root in a fresh process"
@@ -61,7 +61,7 @@ def main():
         for metric in ["routing_score", "deadline_miss_rate", "avg_effective_latency", "success_rate"]:
             x, y = full[metric].values, v[metric].values
             try:
-                pval = wilcoxon(x, y).pvalue if len(x) >= 5 and (x != y).any() else float("nan")
+                pval = exact_wilcoxon(x, y) if len(x) >= 5 and (x != y).any() else float("nan")
             except ValueError:
                 pval = float("nan")
             rows.append(dict(variant=m, metric=metric, full_mean=x.mean(), variant_mean=y.mean(),

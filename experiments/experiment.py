@@ -18,6 +18,7 @@ Key changes vs original
 import os, time, json, logging, random
 import numpy as np
 import pandas as pd
+from core.stats_utils import exact_wilcoxon   # exact p-values with ties (Dec 2026)
 import networkx as nx
 from typing import Dict, List, Optional
 from scipy import stats as scipy_stats
@@ -504,8 +505,7 @@ def run_multiseed(
         if len(method_vals) < 5:
             return np.nan
         try:
-            _, p = scipy_stats.wilcoxon(method_vals, sp_vals, alternative="greater")
-            return p
+            return exact_wilcoxon(method_vals, sp_vals, alternative="greater")
         except Exception:
             return np.nan
 
@@ -513,8 +513,7 @@ def run_multiseed(
         if len(method_vals) < 5:
             return np.nan
         try:
-            _, p = scipy_stats.wilcoxon(method_vals, sp_vals, alternative="less")
-            return p
+            return exact_wilcoxon(method_vals, sp_vals, alternative="less")
         except Exception:
             return np.nan
 

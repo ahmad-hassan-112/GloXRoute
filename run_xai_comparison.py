@@ -91,7 +91,9 @@ def gloxroute_audit(seeds, out_dir):
         traces.extend(tr)
         print(f"  GloXRoute audit seed {s}: {len(tr)} decisions, fidelity {fid['fidelity']:.4f}")
     fid_df = pd.DataFrame(fid_rows)
+    mism = sum(c.attrs.get("replay_mismatch", 0) for c in cf_all)
     cf_df = pd.concat(cf_all, ignore_index=True)
+    cf_df.attrs["replay_mismatch"] = mism
     fc_df = xai_eval.evaluate_feature_consistency(traces)
     n = int(fid_df.decisions_checked.sum())
     summary = {
@@ -100,11 +102,7 @@ def gloxroute_audit(seeds, out_dir):
         "fidelity": float((fid_df.fidelity * fid_df.decisions_checked).sum() / n),
         "score_reproduction": float((fid_df.score_reproduction * fid_df.decisions_checked).sum() / n),
         "argmax_consistency": float((fid_df.argmax_consistency * fid_df.decisions_checked).sum() / n),
-        "decisions_with_runner_up": len(cf_df),
-        "counterfactual_median_delta": cf_df.delta_load_to_flip.median(),
-        "counterfactual_mean_delta": cf_df.delta_load_to_flip.mean(),
-        "share_flippable_delta_le_1": float((cf_df.delta_load_to_flip <= 1.0).mean()),
-        "share_flippable_delta_le_0.25": float((cf_df.delta_load_to_flip <= 0.25).mean()),
+        **xai_eval.counterfactual_summary(cf_df),
     }
     pd.Series(summary).to_csv(os.path.join(out_dir, "gloxroute_audit_summary.csv"))
     fc_df.to_csv(os.path.join(out_dir, "gloxroute_feature_consistency.csv"), index=False)

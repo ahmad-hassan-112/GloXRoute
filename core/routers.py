@@ -456,7 +456,10 @@ class HybridXAIRouter(BaseRouter):
 
     SCORE_WEIGHTS = {
         "cap_match": 3.0, "rec_match": 2.0, "hint": 2.0, "reliability": 1.5,
-        "resource": 0.5, "load": -1.0, "congestion": -0.5, "proto_match": 1.0,
+        # "load" merges the former load (-1.0) and congestion (-0.5) terms,
+        # which both read the same advertised load: -1.0*x - 0.5*x = -1.5*x,
+        # so every score and every route is unchanged (Dec 2026).
+        "resource": 0.5, "load": -1.5, "proto_match": 1.0,
         "dead_end": -0.5,
         # relative cost advantage over the cheapest candidate (0 for the
         # cheapest, negative otherwise); weight calibrated on training graphs
@@ -468,7 +471,8 @@ class HybridXAIRouter(BaseRouter):
                  deadline_aware: bool = True, use_global: bool = True,
                  use_capability: bool = True, use_load: bool = True,
                  use_reliability: bool = True, use_protocol: bool = True,
-                 use_cost: bool = True, record_trace: bool = False):
+                 use_cost: bool = True, record_trace: bool = False,
+                 cost_only: bool = False, active_features=None):
         self.coordinator     = coordinator
         self.name            = router_name
         self.deadline_aware  = deadline_aware
@@ -480,6 +484,15 @@ class HybridXAIRouter(BaseRouter):
         self.record_trace    = record_trace
         if not use_cost:
             self.SCORE_WEIGHTS = dict(self.SCORE_WEIGHTS, cost_advantage=0.0)
+        # cost_only=True: "coordinator-only" reference variant. Same coordinator,
+        # refresh, candidate exclusions and deadline filter, but the ten-term
+        # scorer is replaced by argmin of estimated total cost w(u,n) + d(n,c).
+        self.cost_only = cost_only
+        # active_features: grouped ablation. Only the listed scorer terms keep
+        # their weights; all other weights are set to 0.
+        if active_features is not None:
+            self.SCORE_WEIGHTS = {f: (w if f in active_features else 0.0)
+                                  for f, w in self.SCORE_WEIGHTS.items()}
         self.trace: list     = []
         self.route_cache     = RouteCache(maxsize=ROUTE_CACHE_MAXSIZE)
 
@@ -576,7 +589,6 @@ class HybridXAIRouter(BaseRouter):
                     "reliability": agents[n].reliability if self.use_reliability else 0.5,
                     "resource":    agents[n].resource,
                     "load":        agents[n].load if self.use_load else 0.0,
-                    "congestion":  agents[n].load if self.use_load else 0.0,
                     "proto_match": (1.0 if agents[current].protocol == agents[n].protocol else 0.0)
                                    if self.use_protocol else 0.0,
                     "dead_end":    1.0 if onward == 0 and cap == 0.0 else 0.0,
@@ -609,7 +621,10 @@ class HybridXAIRouter(BaseRouter):
                     if len(feasible) < TIE_BREAK_TOP_K:
                         feasible = sorted(rows, key=lambda r: r["total_cost"])[:TIE_BREAK_TOP_K]
 
-                w      = max(feasible, key=lambda r: r["tie_score"])
+                if self.cost_only:
+                    w = min(feasible, key=lambda r: r["total_cost"])
+                else:
+                    w = max(feasible, key=lambda r: r["tie_score"])
                 best_n = w["node"]
                 expl = (
                     f"from={current}->to={best_n}; "
@@ -625,6 +640,10 @@ class HybridXAIRouter(BaseRouter):
                     "task_id": task.task_id, "current": current, "chosen": best_n,
                     "rows": rows, "feasible": [r["node"] for r in feasible],
                     "explanation": expl,
+                    # needed to recompute a decision exactly (counterfactuals)
+                    "current_load": agents[current].load,
+                    "use_budget": bool(use_budget and rows),
+                    "budget": budget, "spent": spent,
                 })
 
             c_step = weight_fn(current, best_n, G[current][best_n])

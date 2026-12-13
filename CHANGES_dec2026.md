@@ -79,3 +79,58 @@ Unzip in the `Experiments` folder (repo root), replacing existing files, then
 - Results with ~100% delivery for every method (e.g. PLC-normal) are unchanged; trees,
   SBM, the 10% failure runs and the "without coordinator" ablation change.
 - All experiments must be rerun: `make all`.
+
+---------------------------------------------------------------------------
+## 13 December 2026: review round (code and experiments only)
+
+### Corrections (routes and main results unchanged)
+1. **Duplicate scorer term merged** (`core/routers.py`). `load` (-1.0) and
+   `congestion` (-0.5) both read the same advertised load. They are now one
+   `load` term with weight -1.5. Scores are identical (-1.0x - 0.5x = -1.5x);
+   verified: all 8 ablation variants x 3 conditions give exactly the same
+   numbers as before. The scorer now has nine terms.
+2. **Exact counterfactual** (`experiments/xai_eval.py`, `run_xai_comparison.py`).
+   The old "load change to flip a decision" was gap / 1.5, which ignored that
+   load also changes the hop cost and therefore the cost-advantage term
+   (weight 50) and deadline feasibility. Each recorded decision is now replayed
+   exactly with the winner's load raised (bisection on [load, 1]). The replay
+   reproduces every real decision (`replay_mismatch` = 0). New summary fields:
+   `share_flippable_within_load_range`, `share_flippable_delta_le_0.25`,
+   `share_flippable_delta_le_0.1`, `counterfactual_median_delta_flippable`,
+   `naive_median_delta_old_method`. 1-2 seed check: about 24% of contested
+   decisions can be flipped within the load range (old method: about 2.5%).
+3. **Exact Wilcoxon p-values** (`core/stats_utils.py`, used in
+   `make_figures_tables.py`, `run_failure_ablation.py`,
+   `experiments/experiment.py`). scipy falls back to a normal approximation
+   when differences are tied, giving p = 4.4e-5 for 20/20 seeds; the exact
+   value is 9.5e-7. The new test is exact with ties (dynamic programming over
+   all 2^n sign assignments) and matches scipy's exact test when there are no ties.
+4. The decision trace now records `current_load`, `budget`, `spent` and
+   `use_budget` (needed for the exact replay).
+
+### New analysis experiments: `run_extra_experiments.py` (make extra)
+- `reference`: GloXRoute vs effective-cost oracle
+  (`core/reference_routers.py`: per-task Dijkstra on the effective cost with
+  fresh state), coordinator-only GloXRoute (`HybridXAIRouter(cost_only=True)`),
+  grouped ablation (`active_features=...`) and ShortestPath; 3 conditions.
+- `refresh`: refresh interval 1/5/10/20/50/100, static and time-varying loads.
+- `deadline`: fixed deadline factor 1.05/1.10/1.20/1.40/1.80, with and
+  without the deadline filter; normal and congestion.
+- `make review` runs only what these changes affect (extra, xai,
+  xai_compare, weights), about 2 hours. The main matrix need not be rerun.
+
+### Findings from 1-seed checks (to be confirmed with 20 seeds)
+- With static loads, coordinator-only GloXRoute equals the effective-cost
+  oracle exactly, and full GloXRoute is within about 0.15 pp of both
+  (slightly worse): the linear scorer does not improve routing quality.
+- Refreshing every 100 decisions instead of 10 cuts control traffic from
+  about 113 to 18 msgs/task, with effective latency +0.02 ms (dynamic loads).
+- The deadline-budget filter changes nothing at any deadline factor
+  (1.05 to 1.80).
+- ShortestPath is NOT a raw-latency Dijkstra (as the paper says): it plans
+  paths on the effective cost but picks the target agent by `path_latency`
+  (latency x (1 + receiver load), no protocol penalty). That mismatch, not
+  missing load awareness, explains most of its gap to the oracle.
+- In the code the effective hop cost is latency + protocol penalty +
+  kappa * max(load_u, load_v) (additive, at most about 1 ms of load), not
+  latency x (1 + kappa * load_v) as the paper's Equation 2 says.
