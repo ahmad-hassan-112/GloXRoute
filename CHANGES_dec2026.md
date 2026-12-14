@@ -134,3 +134,42 @@ Unzip in the `Experiments` folder (repo root), replacing existing files, then
 - In the code the effective hop cost is latency + protocol penalty +
   kappa * max(load_u, load_v) (additive, at most about 1 ms of load), not
   latency x (1 + kappa * load_v) as the paper's Equation 2 says.
+
+### 13 Dec (later): figures and tables for the review-round experiments
+- `make_figures_tables.py` now also builds, from `paper_data/reference_all.csv`, `refresh_all.csv`
+  and `deadline_all.csv` (copied by `make paper`):
+  - `fig17_reference`: GloXRoute vs coordinator-only, effective-cost oracle and ShortestPath
+    (deadline miss, effective latency, control overhead; normal / congestion / failure).
+  - `fig18_grouped_ablation`: paired difference from GloXRoute with 95% CI (coordinator-only,
+    oracle, grouped ablations, ShortestPath).
+  - `fig19_refresh`: refresh interval 1-100 vs control overhead, and the paired difference from the
+    oracle in effective latency and deadline miss, static and dynamic loads.
+  - `fig20_deadline`: deadline miss at fixed deadline factors 1.05-1.80, with and without the
+    deadline filter.
+  - `figs/review_tables_output.txt` plus `review_*_summary.csv` and `review_*_paired.csv`.
+- All review numbers are recomputed from the per-seed `*_all.csv` files (means, t-based 95% CI,
+  exact two-sided Wilcoxon). Figures 2-16 and `tables_output.txt` are unchanged (checked: identical).
+- If the review CSVs are missing, figures 17-20 are skipped with a warning.
+
+### 13 Dec (evening): exact Wilcoxon made machine-independent
+- `core/stats_utils.exact_wilcoxon` now rounds the paired differences to 1e-9 before dropping zeros
+  and ranking. Differences that are equal in exact arithmetic (rates move in steps of 1/1400) could
+  differ in the last bits depending on the pandas/numpy version that read the CSV, so the same data
+  gave different p-values on macOS and Linux (e.g. 0.0744 vs 0.0475 for a true 0.0772).
+- Only p-values with ties change; means, CIs and every p = 1.9e-06 (20/20 seeds) are unchanged.
+  No experiment needs rerunning: all paper p-values are computed from the CSVs by
+  make_figures_tables.py (`make figures`).
+
+## Review round 2 (13 Dec 2026, night)
+- **Cost-first decision rule (default).** GloXRoute now forwards to the feasible candidate with the
+  lowest estimated cost w(u,n)+d(n,c); the nine-term score decides only among candidates within
+  COST_TIE_TOLERANCE (1 %) of that cost. The earlier score-maximising rule is kept as
+  `decision_rule="score"` (reported as GloXRoute_ScoreRule). Reason: under every tested condition the
+  score rule was slightly worse than routing on cost alone. Explanation records are unchanged and add
+  `cost_tied_candidates`. xai_eval follows the rule (fidelity 1.0, replay mismatch 0).
+- **Adaptive (event-triggered) coordinator refresh** under bursty dynamics: core/events.py
+  (BurstyDynamics: drift, congestion hotspots, transient failures; SnapshotCoordinator: fixed polling vs
+  threshold-triggered agent reports) and run_adaptive_experiments.py (`make adaptive`, part of `make all`).
+- Grouped scorer ablation in run_extra_experiments.py now runs under the score rule (where the scorer
+  decides every choice).
+- **Everything must be rerun** (`make all`): GloXRoute's routes change in every experiment.

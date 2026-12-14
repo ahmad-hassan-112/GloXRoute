@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from core.config import SEED, NUM_AGENTS, NUM_TASKS, OUTPUT_DIR, TOPOLOGY, COORDINATOR_UPDATE_INTERVAL
-from core.config import CONGESTION_LAMBDA, LATENCY_BOUND_EPSILON, TIE_BREAK_TOP_K
+from core.config import CONGESTION_LAMBDA, LATENCY_BOUND_EPSILON, TIE_BREAK_TOP_K, COST_TIE_TOLERANCE
 from core.network_builder import build_ioa_network
 from core.task_generator import generate_tasks
 from core.coordinator import GlobalCoordinator
@@ -59,6 +59,17 @@ def collect_trace(G, agents, coordinator, tasks):
     return [h for h in router.trace if h["rows"]]
 
 
+def _select(feas, rule):
+    """The decision rule applied to the feasible candidates (mirrors HybridXAIRouter)."""
+    if rule == "cost_only":
+        return min(feas, key=lambda r: r["total_cost"])["node"]
+    if rule == "cost_first":
+        best = min(r["total_cost"] for r in feas)
+        tied = [r for r in feas if r["total_cost"] <= best * (1.0 + COST_TIE_TOLERANCE) + 1e-12]
+        return max(tied, key=lambda r: r["tie_score"])["node"]
+    return max(feas, key=lambda r: r["tie_score"])["node"]
+
+
 def evaluate_fidelity(trace):
     ok_repro = ok_argmax = both = 0
     rows = []
@@ -67,7 +78,7 @@ def evaluate_fidelity(trace):
         recomputed = sum(W[f] * vals[f] for f in W)
         repro = abs(recomputed - vals["tie_score"]) <= REPRO_TOL
         feas = [r for r in h["rows"] if r["node"] in h["feasible"]]
-        argmax = h["chosen"] == max(feas, key=lambda r: r["tie_score"])["node"]
+        argmax = h["chosen"] == _select(feas, h.get("decision_rule", "score"))
         ok_repro += repro; ok_argmax += argmax; both += (repro and argmax)
         rows.append({"task_id": h["task_id"], "current": h["current"], "chosen": h["chosen"],
                      "n_candidates": len(h["rows"]), "n_feasible": len(feas),
@@ -103,7 +114,7 @@ def _replay(h, winner, new_load):
         feas = [r for r in rows if r["total_cost"] <= bound]
         if len(feas) < TIE_BREAK_TOP_K:
             feas = sorted(rows, key=lambda r: r["total_cost"])[:TIE_BREAK_TOP_K]
-    return max(feas, key=lambda r: r["tie_score"])["node"]
+    return _select(feas, h.get("decision_rule", "score"))
 
 
 def evaluate_counterfactuals(trace, iters: int = 40):

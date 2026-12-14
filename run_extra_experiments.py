@@ -188,8 +188,13 @@ def exp_reference(seeds, out):
         lambda c: HybridXAIRouter(c, router_name="Ref_CoordinatorOnly", cost_only=True),
         lambda c: EffectiveCostOracleRouter(),
         lambda c: ShortestPathRouter(),
+        # the earlier score-maximising decision rule, kept as a reference
+        lambda c: HybridXAIRouter(c, router_name="GloXRoute_ScoreRule", decision_rule="score"),
     ] + [
-        (lambda feats, nm: (lambda c: HybridXAIRouter(c, router_name=nm, active_features=feats)))(f, n)
+        # grouped scorer ablation, evaluated under the score-maximising rule, where
+        # the scorer terms decide every choice
+        (lambda feats, nm: (lambda c: HybridXAIRouter(c, router_name=nm, active_features=feats,
+                                                      decision_rule="score")))(f, n)
         for n, f in GROUPS.items()
     ]
     res = []

@@ -102,6 +102,12 @@ cp_file "$RUN/xai_comparison/xai_comparison_summary.csv"         "xai_comparison
 cp_file "$RUN/xai_comparison/xai_comparison_per_decision.csv"    "xai_comparison_per_decision.csv"
 
 echo
+echo "── REVIEW ROUND 2: ADAPTIVE REFRESH UNDER BURSTY DYNAMICS ─────────────"
+cp_file "$RUN/adaptive/adaptive_all.csv"               "adaptive_all.csv"
+cp_file "$RUN/adaptive/adaptive_mean.csv"              "adaptive_mean.csv"
+cp_file "$RUN/adaptive/adaptive_paired_vs_oracle.csv"  "adaptive_paired_vs_oracle.csv"
+
+echo
 echo "── RUN LOG ───────────────────────────────────────────────────────────"
 cp_file "$RUN/run.log" "run.log"
 

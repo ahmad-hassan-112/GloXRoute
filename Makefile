@@ -14,7 +14,7 @@ LOG      = 2>&1 | tee -a $(RUN_DIR)/run.log
 all: all_modes paper
 
 ## Experiments only: main scenario, generalisation, sweep, ablations, XAI, weights, scalability
-all_modes: datasets calibrate matrix generalization sweep ablation ablation_failure xai xai_compare weights scalability extra
+all_modes: datasets calibrate matrix generalization sweep ablation ablation_failure xai xai_compare weights scalability extra adaptive
 	@date +%Y-%m-%d_%H-%M-%S > $(RUN_DIR)/run_finished_at.txt
 	@echo "Done. All results saved under $(RUN_DIR)"
 
@@ -84,6 +84,10 @@ scalability: | $(RUN_DIR)
 ## ablation, refresh-interval sweep, deadline-tightness sweep (main scenario)
 extra: | $(RUN_DIR)
 	$(RUN) run_extra_experiments.py all --out_dir $(RUN_DIR)/extra $(LOG)
+
+## Review round 2: adaptive (event-triggered) coordinator refresh under bursty dynamics
+adaptive: | $(RUN_DIR)
+	$(RUN) run_adaptive_experiments.py --out_dir $(RUN_DIR)/adaptive $(LOG)
 
 ## Only what the Dec 2026 code changes affect (about 2 hours):
 ## new analysis experiments, the explanation audit with the exact

@@ -25,7 +25,7 @@ from typing import Dict, Optional
 import networkx as nx
 import numpy as np
 
-from core.config import MAX_HOPS, LATENCY_BOUND_EPSILON, ROUTE_CACHE_MAXSIZE, PROTOCOL_PENALTY, TIE_BREAK_TOP_K
+from core.config import MAX_HOPS, LATENCY_BOUND_EPSILON, ROUTE_CACHE_MAXSIZE, PROTOCOL_PENALTY, TIE_BREAK_TOP_K, COST_TIE_TOLERANCE
 from core.coordinator import GlobalCoordinator
 from core.models import Agent, Task, RouteDecision
 from core.utils import capable_nodes, path_latency, source_can_solve, effective_edge_weight
@@ -472,8 +472,16 @@ class HybridXAIRouter(BaseRouter):
                  use_capability: bool = True, use_load: bool = True,
                  use_reliability: bool = True, use_protocol: bool = True,
                  use_cost: bool = True, record_trace: bool = False,
-                 cost_only: bool = False, active_features=None):
+                 cost_only: bool = False, active_features=None,
+                 decision_rule: str = "cost_first"):
         self.coordinator     = coordinator
+        # decision_rule (review round 2):
+        #   "cost_first" (default): forward to the feasible candidate with the lowest
+        #       estimated cost; the linear score decides only among candidates whose
+        #       cost is within COST_TIE_TOLERANCE of that minimum.
+        #   "score": the earlier rule, argmax of the linear score over all feasible
+        #       candidates (kept as a reference variant).
+        self.decision_rule   = decision_rule
         self.name            = router_name
         self.deadline_aware  = deadline_aware
         self.use_global      = use_global
@@ -621,8 +629,13 @@ class HybridXAIRouter(BaseRouter):
                     if len(feasible) < TIE_BREAK_TOP_K:
                         feasible = sorted(rows, key=lambda r: r["total_cost"])[:TIE_BREAK_TOP_K]
 
+                tied = feasible
                 if self.cost_only:
                     w = min(feasible, key=lambda r: r["total_cost"])
+                elif self.decision_rule == "cost_first":
+                    best_f = min(r["total_cost"] for r in feasible)
+                    tied = [r for r in feasible if r["total_cost"] <= best_f * (1.0 + COST_TIE_TOLERANCE) + 1e-12]
+                    w = max(tied, key=lambda r: r["tie_score"])
                 else:
                     w = max(feasible, key=lambda r: r["tie_score"])
                 best_n = w["node"]
@@ -632,6 +645,7 @@ class HybridXAIRouter(BaseRouter):
                     + "; ".join(f"{f}={w[f]:.5f}" for f in self.SCORE_WEIGHTS)
                     + f"; tie_score={w['tie_score']:.5f}"
                     + f"; feasible_candidates={len(feasible)}/{len(rows)}"
+                    + (f"; cost_tied_candidates={len(tied)}" if self.decision_rule == "cost_first" and not self.cost_only else "")
                     + (f"; deadline_budget_left={w['budget_left']:.3f}" if use_budget else "")
                 )
 
@@ -644,6 +658,7 @@ class HybridXAIRouter(BaseRouter):
                     "current_load": agents[current].load,
                     "use_budget": bool(use_budget and rows),
                     "budget": budget, "spent": spent,
+                    "decision_rule": "cost_only" if self.cost_only else self.decision_rule,
                 })
 
             c_step = weight_fn(current, best_n, G[current][best_n])

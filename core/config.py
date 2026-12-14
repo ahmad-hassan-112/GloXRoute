@@ -140,6 +140,12 @@ LATENCY_BOUND_EPSILON = 0.15
 # are "feasible" for latency purposes -- it only guarantees the ablation
 # study and scoring function actually get evaluated on >1 option per hop.
 TIE_BREAK_TOP_K = 3
+
+# Cost-first decision rule (review round 2, Dec 2026): GloXRoute forwards to the
+# feasible candidate with the lowest estimated cost w(u,n) + d(n,c); the linear
+# score decides only among candidates whose estimated cost lies within this
+# relative tolerance of the minimum (true near-ties).
+COST_TIE_TOLERANCE = 0.01
 ROUTE_CACHE_MAXSIZE   = 8192
 
 # ------------------------------------------------------------------
