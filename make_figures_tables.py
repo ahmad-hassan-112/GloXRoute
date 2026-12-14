@@ -40,6 +40,11 @@ Figures (PDF + PNG)
     fig18_grouped_ablation       -- paired difference from GloXRoute: oracle, coordinator-only, grouped ablations
     fig19_refresh                -- coordinator refresh interval: overhead vs route quality (static/dynamic loads)
     fig20_deadline               -- deadline miss rate at fixed deadline factors (with/without deadline filter)
+    fig21_adaptive               -- messages vs extra deadline misses: fixed vs adaptive refresh (kappa 1, 5)
+    fig22_accountability         -- misreporting agent + false claim identified, by record type and lie type
+    fig23_accountability_evidence-- identification vs length of the audited record
+  Tables (review round 2): figs/review2_tables_output.txt (+ review_adaptive_paired.csv,
+    review_bound_table.csv, review_accountability_table.csv)
 
 Tables
 ------
@@ -910,12 +915,24 @@ def fig20_deadline(dl_df, out_dir):
     styles = {"GloXRoute_NoDeadlineFilter": "--", "Ref_EffectiveCostOracle": ":"}
     fig, axes = plt.subplots(1, len(conds), figsize=(6.5 * len(conds), 4.8), sharey=True, squeeze=False)
     mu, ci, _ = _mean_ci(dl_df, ["condition", "deadline_factor", "method"], "deadline_miss_rate")
+    # The four cost-based routers overlap almost exactly (< 0.1 pp apart): shift them
+    # sideways a little and use hollow markers of different sizes so each stays visible.
+    dodge = {"GloXRoute": -0.012, "GloXRoute_NoDeadlineFilter": -0.004,
+             "Ref_CoordinatorOnly": 0.004, "Ref_EffectiveCostOracle": 0.012, "ShortestPath": 0.0}
+    msize = {"GloXRoute": 7, "GloXRoute_NoDeadlineFilter": 6, "Ref_CoordinatorOnly": 6,
+             "Ref_EffectiveCostOracle": 5, "ShortestPath": 5}
     for ax, c in zip(axes[0], conds):
         for m in meths:
             fs = sorted(f for (cc, f, mm) in mu.index if cc == c and mm == m)
-            ax.errorbar(fs, [100 * mu[(c, f, m)] for f in fs], yerr=[100 * ci[(c, f, m)] for f in fs],
-                        fmt=marks[m] + styles.get(m, "-"), color=REVIEW_COLORS[m], ms=5, capsize=2,
+            hollow = m != "ShortestPath"
+            ax.errorbar([f + dodge.get(m, 0.0) for f in fs], [100 * mu[(c, f, m)] for f in fs],
+                        yerr=[100 * ci[(c, f, m)] for f in fs],
+                        fmt=marks[m] + styles.get(m, "-"), color=REVIEW_COLORS[m], ms=msize.get(m, 5),
+                        mfc="white" if hollow else REVIEW_COLORS[m], mew=1.3, capsize=2,
                         lw=1.2, label=REVIEW_LABEL[m])
+        ax.text(0.98, 0.55, "GloXRoute, GloXRoute without the deadline\nfilter, coordinator-only and the oracle\n"
+                "overlap (< 0.1 pp apart); shifted\nslightly sideways to stay visible",
+                transform=ax.transAxes, ha="right", va="center", fontsize=8, color="#444444", style="italic")
         ax.set_xlabel("deadline factor δ (same for every task)")
         ax.set_title(f"({'ab'[conds.index(c)]}) {c}", fontweight="bold", fontsize=10)
     axes[0][0].set_ylabel("deadline miss rate (%)")
@@ -1042,6 +1059,284 @@ def print_review_tables(ref_df, rf_df, dl_df, out_dir):
     print(out)
     print(f"\n  Review tables written to {out_dir / 'review_tables_output.txt'} "
           "(+ review_*_summary.csv / review_*_paired.csv)")
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Review round 2 (Dec 2026): adaptive refresh, staleness bound, accountability
+# ════════════════════════════════════════════════════════════════════════════
+ORACLE_AD = "Ref_EffectiveCostOracle|oracle"
+AUD_ORDER = ["full", "cost_only", "path_only"]
+AUD_LABEL = {"full": "Full record (GloXRoute)", "cost_only": "Cost-only record (coordinator-only)",
+             "path_only": "Path-only record"}
+AUD_COLORS = {"full": "#1F4E79", "cost_only": "#00897B", "path_only": "#9E9E9E"}
+LIE_ORDER = ["load", "protocol", "reliability", "all"]
+LIE_LABEL = {"load": "Load", "protocol": "Protocol", "reliability": "Reliability", "all": "All lies"}
+
+
+def _read_opt(data_dir, fname, what):
+    path = Path(data_dir) / fname
+    if not path.exists():
+        print(f"  WARNING: {fname} not found — {what} skipped")
+        return None
+    return pd.read_csv(path)
+
+
+def load_novelty(data_dir):
+    ad = _read_opt(data_dir, "adaptive_all.csv", "adaptive-refresh figure/table")
+    bd = _read_opt(data_dir, "bound_check_summary.csv", "staleness-bound table")
+    ac = _read_opt(data_dir, "accountability_trials.csv", "accountability figures/table")
+    return ad, bd, ac
+
+
+def _adaptive_paired(ad):
+    """Per kappa x method: msgs/task and paired differences from the oracle (same seed, same events)."""
+    rows = []
+    for kap, g in ad.groupby("kappa"):
+        o = g[g.method == ORACLE_AD].set_index("seed")
+        for m, x in g.groupby("method"):
+            x = x.set_index("seed").reindex(o.index)
+            dm = 100 * (x.deadline_miss_rate - o.deadline_miss_rate).dropna().values
+            dl = (x.avg_effective_latency - o.avg_effective_latency).dropna().values
+            router, coord = m.split("|")
+            kind = "oracle" if coord == "oracle" else coord.split("-")[0]
+            rows.append(dict(kappa=kap, method=m, router=router, coordinator=coord, kind=kind,
+                             msgs=x.avg_overhead.mean(), d_miss_pp=dm.mean(), d_miss_ci=ci95(dm),
+                             p_miss=exact_wilcoxon(dm) if m != ORACLE_AD else np.nan,
+                             d_lat_ms=dl.mean(), d_lat_ci=ci95(dl), n=len(dm)))
+    return pd.DataFrame(rows)
+
+
+def fig21_adaptive(ad, out_dir):
+    """Messages vs. extra deadline misses (paired difference from the oracle), fixed vs. adaptive refresh."""
+    if ad is None:
+        return
+    P = _adaptive_paired(ad)
+    kaps = sorted(P.kappa.unique())
+    fig, axes = plt.subplots(1, len(kaps), figsize=(6.6 * len(kaps), 4.8), squeeze=False)
+    for ax, kap in zip(axes[0], kaps):
+        d = P[P.kappa == kap]
+        for router, alpha, ls in [("GloXRoute", 1.0, "-"), ("Ref_CoordinatorOnly", 0.45, ":")]:
+            for kind, mk, lab in [("fixed", "o", "fixed interval"), ("adaptive", "s", "adaptive (event-triggered)")]:
+                x = d[(d.router == router) & (d.kind == kind)].sort_values("msgs")
+                if x.empty:
+                    continue
+                col = "#C00000" if kind == "fixed" else REVIEW_COLORS["GloXRoute"]
+                ax.errorbar(x.msgs, x.d_miss_pp, yerr=x.d_miss_ci, fmt=mk + ls, color=col, alpha=alpha,
+                            ms=5, capsize=2, lw=1.1, label=f"{REVIEW_LABEL[router]}, {lab}")
+                if router == "GloXRoute" and kind == "fixed":
+                    for _, r in x.iterrows():
+                        ax.annotate(r.coordinator.replace("fixed-", "k="), (r.msgs, r.d_miss_pp),
+                                    textcoords="offset points", xytext=(4, 5), fontsize=7.5, color=col)
+        o = d[d.method == ORACLE_AD]
+        if not o.empty:
+            ax.plot(o.msgs, [0], marker="*", ms=13, color="black", ls="none",
+                    label="Oracle (fresh state every task)")
+        ax.axhline(0, color="black", lw=0.8)
+        ax.set_xscale("log")
+        ax.set_xticks([20, 30, 50, 100, 200, 400])
+        ax.get_xaxis().set_major_formatter(mticker.ScalarFormatter())
+        ax.get_xaxis().set_minor_formatter(mticker.NullFormatter())
+        ax.set_xlabel("control messages per routed task (log scale)")
+        ax.set_ylabel("Δ deadline miss vs. oracle (pp, 95% CI)")
+        ax.set_title(f"κ = {kap:g}" + (" (mild congestion)" if kap <= 1 else " (strong congestion)"),
+                     fontweight="bold", fontsize=10)
+    h, l = axes[0][0].get_legend_handles_labels()
+    fig.legend(h, l, ncol=3, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout()
+    save(fig, out_dir, "fig21_adaptive")
+
+
+def _wilson(k, n):
+    if n == 0:
+        return np.nan, np.nan
+    z, ph = 1.96, k / n
+    c = (ph + z * z / (2 * n)) / (1 + z * z / n)
+    h = z * np.sqrt(ph * (1 - ph) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return c - h, c + h
+
+
+def _acc_rates(ac, tasks=None):
+    """Per kappa x tasks x auditor x lie type: correct agent+attribute, wrong accusation, detection."""
+    liar = ac[ac.liar_attr != "none"]
+    if tasks is not None:
+        liar = liar[liar.tasks == tasks]
+    rows = []
+    for keys, g in list(liar.groupby(["kappa", "tasks", "auditor", "liar_attr"])) + \
+            [((k, t, a, "all"), g) for (k, t, a), g in liar.groupby(["kappa", "tasks", "auditor"])]:
+        n = len(g); k = int(g.attr_ok.sum())
+        lo, hi = _wilson(k, n)
+        rows.append(dict(kappa=keys[0], tasks=keys[1], auditor=keys[2], lie=keys[3], trials=n,
+                         correct=k / n, lo=lo, hi=hi,
+                         agent_only=g.agent_ok.mean(), detect=g.alarm.mean(),
+                         wrong=g.false_accusation.mean(), liar_hops=g.liar_hops.median()))
+    R = pd.DataFrame(rows)
+    ctrl = ac[ac.liar_attr == "none"].groupby(["kappa", "tasks", "auditor"]).alarm.agg(["mean", "size"])
+    ctrl.columns = ["false_alarm", "controls"]
+    return R.merge(ctrl.reset_index(), on=["kappa", "tasks", "auditor"], how="left")
+
+
+def fig22_accountability(ac, out_dir):
+    """Share of trials in which the auditor names the misreporting agent AND the false claim."""
+    if ac is None:
+        return
+    T = int(ac.tasks.max())
+    R = _acc_rates(ac, T)
+    kaps = sorted(R.kappa.unique())
+    fig, axes = plt.subplots(1, len(kaps), figsize=(6.6 * len(kaps), 4.6), squeeze=False, sharey=True)
+    w = 0.26
+    for ax, kap in zip(axes[0], kaps):
+        d = R[R.kappa == kap]
+        for i, aud in enumerate(AUD_ORDER):
+            x = d[d.auditor == aud].set_index("lie").reindex(LIE_ORDER)
+            xs = np.arange(len(LIE_ORDER)) + (i - 1) * w
+            v = 100 * x.correct.values
+            err = np.vstack([v - 100 * x.lo.values, 100 * x.hi.values - v])
+            ax.bar(xs, v, w, color=AUD_COLORS[aud], label=AUD_LABEL[aud], zorder=3,
+                   yerr=err, capsize=2, error_kw=dict(lw=0.8))
+            for xx, vv, top in zip(xs, v, 100 * x.hi.values):
+                ax.text(xx, top + 1.5, f"{vv:.0f}", ha="center", fontsize=7.5)
+        fa = d.groupby("auditor").false_alarm.first()
+        ax.set_xticks(np.arange(len(LIE_ORDER)))
+        ax.set_xticklabels([LIE_LABEL[l] for l in LIE_ORDER])
+        ax.set_ylim(0, 110)
+        ax.tick_params(labelleft=True)
+        ax.set_ylabel("liar AND false claim identified (% of trials, 95% CI)")
+        ax.set_title(f"κ = {kap:g};  false alarms on honest networks: "
+                     + ", ".join(f"{a.replace('_only', '')} {100 * fa.get(a, np.nan):.0f}%" for a in AUD_ORDER),
+                     fontweight="bold", fontsize=9.5)
+    h, l = axes[0][0].get_legend_handles_labels()
+    fig.legend(h, l, ncol=3, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout()
+    save(fig, out_dir, "fig22_accountability")
+
+
+def fig23_accountability_evidence(ac, out_dir):
+    """How much routing history each record needs: identification vs. number of routed tasks."""
+    if ac is None:
+        return
+    R = _acc_rates(ac)
+    R = R[R.lie == "all"]
+    kaps = sorted(R.kappa.unique())
+    fig, axes = plt.subplots(1, len(kaps), figsize=(6.0 * len(kaps), 4.2), squeeze=False, sharey=True)
+    for ax, kap in zip(axes[0], kaps):
+        for aud in AUD_ORDER:
+            x = R[(R.kappa == kap) & (R.auditor == aud)].sort_values("tasks")
+            ax.errorbar(x.tasks, 100 * x.correct, yerr=[100 * (x.correct - x.lo), 100 * (x.hi - x.correct)],
+                        fmt="o-", color=AUD_COLORS[aud], ms=5, capsize=2, lw=1.2, label=AUD_LABEL[aud])
+        ax.set_xscale("log"); ax.set_xticks(sorted(R.tasks.unique()))
+        ax.get_xaxis().set_major_formatter(mticker.ScalarFormatter())
+        ax.get_xaxis().set_minor_formatter(mticker.NullFormatter())
+        ax.set_ylim(0, 100)
+        ax.set_xlabel("routed tasks in the audited record (log scale)")
+        ax.set_ylabel("liar AND false claim identified (% of trials)")
+        ax.set_title(f"κ = {kap:g}, all lie types", fontweight="bold", fontsize=10)
+    h, l = axes[0][0].get_legend_handles_labels()
+    fig.legend(h, l, ncol=3, fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout()
+    save(fig, out_dir, "fig23_accountability_evidence")
+
+
+def print_novelty_tables(ad, bd, ac, out_dir):
+    if ad is None and bd is None and ac is None:
+        return
+    lines = []
+    def p(s=""): lines.append(s)
+    out_dir = Path(out_dir)
+
+    if ad is not None:
+        P = _adaptive_paired(ad)
+        P.to_csv(out_dir / "review_adaptive_paired.csv", index=False)
+        p("=" * 100)
+        p("ADAPTIVE vs FIXED COORDINATOR REFRESH (bursty dynamics, PLC, 200 agents, "
+          f"{ad.seed.nunique()} seeds): paired difference from the effective-cost oracle")
+        p("  Δmiss in percentage points (pp), Δlatency in ms, ±95% CI; p = exact Wilcoxon signed-rank vs. oracle")
+        p("=" * 100)
+        for kap in sorted(P.kappa.unique()):
+            d = P[P.kappa == kap].copy()
+            o = d[d.method == ORACLE_AD]
+            p(f"\n  κ = {kap:g}   (oracle: {o.msgs.iloc[0]:.1f} msgs/task)" if not o.empty else f"\n  κ = {kap:g}")
+            p(f"  {'coordinator':<18}{'msgs/task':>10}  {'GloXRoute Δmiss (pp)':>24} {'p':>9}  "
+              f"{'Coord-only Δmiss (pp)':>24} {'p':>9}  {'GloX − Coord (pp)':>18} {'p':>9}")
+            coords = d[d.router == "GloXRoute"].sort_values("msgs").coordinator
+            for c in coords:
+                g = d[(d.router == "GloXRoute") & (d.coordinator == c)].iloc[0]
+                r = d[(d.router == "Ref_CoordinatorOnly") & (d.coordinator == c)]
+                gx = ad[(ad.kappa == kap) & (ad.method == f"GloXRoute|{c}")].set_index("seed")
+                cx = ad[(ad.kappa == kap) & (ad.method == f"Ref_CoordinatorOnly|{c}")].set_index("seed").reindex(gx.index)
+                dd = 100 * (gx.deadline_miss_rate - cx.deadline_miss_rate).dropna().values
+                rs = (f"{r.d_miss_pp.iloc[0]:+7.3f} ± {r.d_miss_ci.iloc[0]:.3f}", f"{r.p_miss.iloc[0]:.3g}") \
+                    if not r.empty else ("", "")
+                p(f"  {c:<18}{g.msgs:>10.1f}  {g.d_miss_pp:+12.3f} ± {g.d_miss_ci:.3f}{'':>3} {g.p_miss:>9.3g}  "
+                  f"{rs[0]:>24} {rs[1]:>9}  {dd.mean():+11.3f} ± {ci95(dd):.3f} {exact_wilcoxon(dd):>9.3g}")
+        p()
+
+    if bd is not None:
+        B = bd.copy()
+        B["gap_over_bound"] = B.mean_gap / B.mean_bound
+        B.to_csv(out_dir / "review_bound_table.csv", index=False)
+        p("=" * 100)
+        p("STALENESS BOUND (Proposition 1), checked on every routed task that reached a provider")
+        p("  premise = map's failed set equals the true one AND the recommended next hop is unvisited")
+        p("  bound = (1+τ)(h+h*)κε + τΣd~;  ε measured (bound) or the coordinator's certificate δ+max ρ (cert)")
+        p("=" * 100)
+        for kap in sorted(B.kappa.unique()):
+            d = B[B.kappa == kap]
+            p(f"\n  κ = {kap:g}")
+            p(f"  {'coordinator':<18}{'router':<18}{'tasks':>7}{'premise':>9}{'viol.':>7}{'viol.cert':>10}"
+              f"{'zero gap':>10}{'mean gap':>10}{'mean bound':>11}{'gap/bound':>10}{'mean ε':>8}{'viol. no premise':>18}")
+            for _, r in d.iterrows():
+                vc = "" if pd.isna(r.get("violations_cert", np.nan)) else f"{int(r.violations_cert)}"
+                p(f"  {r.coordinator:<18}{REVIEW_LABEL.get(r.router, r.router):<18}{int(r.tasks):>7}"
+                  f"{100 * r.coverage:>8.1f}%{int(r.violations_eps):>7}{vc:>10}{100 * r.zero_gap:>9.1f}%"
+                  f"{r.mean_gap:>10.4f}{r.mean_bound:>11.3f}{100 * r.gap_over_bound:>9.2f}%{r.mean_eps:>8.3f}"
+                  f"{int(r.violations_if_premise_ignored):>18}")
+            a = d[d.coordinator.str.startswith("adaptive")]
+            f = d[d.coordinator.str.startswith("fixed")]
+            p(f"  -> adaptive: {int(a.tasks.sum())} task checks, {int(a.violations_eps.sum())} violations, "
+              f"{int(a.violations_cert.fillna(0).sum())} with the certificate, certificate invalid "
+              f"{int(a.cert_invalid.fillna(0).sum())} times; premise held for "
+              f"{100 * a.coverage.min():.1f}% (min) of tasks")
+            if not f.empty:
+                p(f"  -> fixed: premise failed (stale failure state) for "
+                  + ", ".join(f"{c} {100 * s:.1f}%" for c, s in f.groupby("coordinator").stale_failure_share.first().items())
+                  + f" of tasks; ignoring it gives {int(f.violations_if_premise_ignored.sum())} violations")
+        p()
+
+    if ac is not None:
+        R = _acc_rates(ac)
+        R.to_csv(out_dir / "review_accountability_table.csv", index=False)
+        T = int(R.tasks.max())
+        p("=" * 100)
+        p(f"ACCOUNTABILITY: one misreporting agent per trial, {T} routed tasks, "
+          f"{ac.seed.nunique()} seeds; thresholds at ~5% false alarms (leave-one-seed-out)")
+        p("  correct = names the liar AND the false claim; wrong = accuses an honest agent; 95% Wilson CI")
+        p("=" * 100)
+        for kap in sorted(R.kappa.unique()):
+            d = R[(R.kappa == kap) & (R.tasks == T)]
+            p(f"\n  κ = {kap:g}")
+            p(f"  {'record':<38}{'lie':<13}{'trials':>7}{'correct':>9}{'95% CI':>16}{'agent only':>12}"
+              f"{'wrong':>8}{'false alarm':>13}{'liar hops':>11}")
+            for aud in AUD_ORDER:
+                for lie in LIE_ORDER:
+                    r = d[(d.auditor == aud) & (d.lie == lie)]
+                    if r.empty:
+                        continue
+                    r = r.iloc[0]
+                    p(f"  {AUD_LABEL[aud]:<38}{LIE_LABEL[lie]:<13}{int(r.trials):>7}{100 * r.correct:>8.1f}%"
+                      f"{f'[{100 * r.lo:.1f}, {100 * r.hi:.1f}]':>16}{100 * r.agent_only:>11.1f}%"
+                      f"{100 * r.wrong:>7.1f}%{100 * r.false_alarm:>12.1f}%{r.liar_hops:>11.0f}")
+            p("  record length (tasks) -> correct, all lies: " + "; ".join(
+                f"{AUD_LABEL[a].split(' (')[0]}: " + ", ".join(
+                    f"{int(t)}={100 * v:.0f}%" for t, v in
+                    R[(R.kappa == kap) & (R.auditor == a) & (R.lie == "all")].sort_values("tasks")[["tasks", "correct"]].values)
+                for a in AUD_ORDER))
+        p()
+
+    out = "\n".join(lines)
+    (out_dir / "review2_tables_output.txt").write_text(out)
+    print(out)
+    print(f"\n  Review-round-2 tables written to {out_dir / 'review2_tables_output.txt'} "
+          "(+ review_adaptive_paired.csv, review_bound_table.csv, review_accountability_table.csv)")
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1352,10 +1647,17 @@ def main():
     fig19_refresh(rf_df, out_dir)
     fig20_deadline(dl_df, out_dir)
 
+    ad_df, bd_df, ac_df = load_novelty(data_dir)
+    fig21_adaptive(ad_df, out_dir)
+    fig22_accountability(ac_df, out_dir)
+    fig23_accountability_evidence(ac_df, out_dir)
+
     print("\nComputing tables...")
     print_tables(all_df, sweep_df, data_dir, str(out_dir / "tables_output.txt"))
     print("\nComputing review-round tables...")
     print_review_tables(ref_df, rf_df, dl_df, out_dir)
+    print("\nComputing review-round-2 tables...")
+    print_novelty_tables(ad_df, bd_df, ac_df, out_dir)
     print(f"\nAll done. Figures and tables in: {out_dir}/")
     print("Note: fig1_architecture.pdf is not generated; copy it into the figs folder yourself.")
 

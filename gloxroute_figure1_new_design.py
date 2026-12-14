@@ -138,7 +138,7 @@ box(33.0,59.0,38.0,5.1,'violet_header','violet',.9,1.0)
 label(52,62.4,'Lightweight global coordinator',16,'bold',ha='center',family='DejaVu Serif')
 label(52,60.6,'hosted on the gateway / proxy agent',9.8,ha='center')
 steps=[
-    (55.15,1,'Collect advertised state','capabilities, load, reliability, protocol'),
+    (55.15,1,'Collect event-triggered reports','agent reports if load moves > η, or on fail / recover'),
     (50.15,2,'Compute capability-distance estimates','d(v, c) via multi-source traversal'),
     (45.15,3,'Publish routing guidance','g(v,c) = 1/(1+d(v,c)); recommended next hop n̂(u,c)'),
 ]
@@ -148,7 +148,7 @@ for cy,n,title,sub in steps:
     label(39.3,cy+.8,title,11.1,'bold')
     label(39.3,cy-.9,sub,9.1)
 box(34.2,39.8,16.2,3.55,'violet_light','violet_header',.5,lw=.45)
-label(42.3,41.60,'Lazy refresh every 10\nrouting decisions',9.15,ha='center',style='italic')
+label(42.3,41.60,'Recompute when Σ change ≥ θ,\nor at once on fail / recover',9.15,ha='center',style='italic')
 line((51.5,40.15),(51.5,43.0),'violet',.7)
 label(52.6,41.6,'Coordinator unavailable: proposed\nlocal SAW/TOPSIS-style fallback',9.1,style='italic')
 
@@ -160,8 +160,8 @@ label(51.2,34.85,'Local glass-box router  (runs at each agent)',15,'bold',ha='ce
 # Flow on left of local router
 flow=[
     (26.0,1,'Deadline-budget filter','Keep candidates satisfying\nΣₜ + T(n) ≤ Bₜ'),
-    (18.7,2,'Linear scoring','σ(n) = wᵀx(n)'),
-    (11.1,3,'Choose and forward','Select the feasible neighbour\nwith the highest score'),
+    (18.7,2,'Cost-first','Keep candidates within 1% of\nmin  w(u,n) + d(n, cₜ)'),
+    (11.1,3,'Break near-ties, forward','Highest score σ(n) = wᵀx(n)\namong the near-tied candidates'),
 ]
 for yc,n,title,desc in flow:
     box(32.6,yc-3.05,20.8,6.0,'green_light','#BCD7BA',.55,lw=.8)
@@ -175,13 +175,14 @@ arrow((42.9,15.5),(42.9,14.05),'outline',lw=1.35,mutation=11)
 box(54.7,10.9,15.25,21.25,'white','green',.65,lw=.85)
 box(54.7,29.45,15.25,2.7,'green_header','green',.65,lw=.8)
 label(62.3,30.8,'Interpretable features x(n)',9.6,'bold',ha='center')
+label(62.3,12.0,'(9 terms; break near-ties only)',7.9,ha='center',style='italic',color='muted')
 features=['Capability match','Coordinator recommendation','Global guidance hint',
-          'Reliability','Protocol match','Resource','Load','Congestion',
+          'Reliability','Protocol match','Resource','Load',
           'Dead-end','Cost advantage']
 for i,s in enumerate(features):
-    label(56,27.65-i*1.64,'•  '+s,8.65)
+    label(56,27.65-i*1.70,'•  '+s,8.65)
 box(32.5,4.0,37.5,3.65,'green_light','green_header',.65,lw=.7)
-label(51.25,5.84,'✓ Inherently interpretable   |   ✓ Exact per-hop explanation',
+label(51.25,5.84,'✓ Exact per-hop explanation   |   ✓ Auditable agent claims',
       10.25,'bold',ha='center',color='green')
 
 # 4 - Audit trace (right)
@@ -189,7 +190,7 @@ box(77.0,16,22.0,48.1,'white','outline',.85,lw=1.3)
 box(77.0,58.8,22.0,5.3,'sand_header','outline',.8,lw=.9)
 label(88,61.45,'Audit / explanation record',14,'bold',ha='center',family='DejaVu Serif')
 box(78.0,51.7,20.0,5.25,'faint','line',.55,lw=.5)
-label(79.05,54.45,'Emitted explanation trace\nfor one routing decision.\nValues are illustrative.',9.7,linespacing=1.2)
+label(79.05,54.45,'Claims used in one decision;\nan auditor checks them\nagainst outcomes. Illustrative.',9.7,linespacing=1.2)
 box(78.0,20.5,20,30.3,'faint','outline',.65,lw=.7)
 trace=[
 'from=c -> to=d;',
@@ -200,11 +201,11 @@ trace=[
 'proto_match=0.000;',
 'resource=0.640;',
 'load=0.231;',
-'congestion=0.231;',
 'dead_end=0.000;',
 'cost_advantage=0.000;',
-'score=4.128;',
+'tie_score=4.128;',
 'feasible=2/3;',
+'cost_tied=2;',
 'budget_left=3.210;',
 ]
 for i,s in enumerate(trace):
@@ -214,11 +215,11 @@ for i,s in enumerate(trace):
 
 # Inter-module arrows and explanations
 arrow((26.55,53.0),(32.8,53.0),'outline',lw=1.75,mutation=15)
-label(29.75,55.0,'advertised',9,'bold',ha='center')
-label(29.75,53.8,'state',9,'bold',ha='center')
-label(29.75,50.8,'capability, load,\nreliability, protocol',7.7,ha='center')
+label(29.75,55.0,'event',9,'bold',ha='center')
+label(29.75,53.8,'reports',9,'bold',ha='center')
+label(29.75,50.8,'Δload > η,\nfail / recover',7.7,ha='center')
 arrow((52.0,39.05),(52.0,36.7),'outline',lw=1.75,mutation=15)
-label(58.5,37.85,'guidance + next-hop hint',9.0,ha='center')
+label(59.5,37.85,'distance map d + next-hop hint',9.0,ha='center')
 arrow((31.1,20.8),(26.65,20.8),'outline',lw=1.75,mutation=15)
 label(28.85,23.15,'selected',8.65,'bold',ha='center')
 label(28.85,22.05,'next hop',8.65,'bold',ha='center')
@@ -227,7 +228,7 @@ label(74.1,26.0,'explanation',8.45,'bold',ha='center')
 label(74.1,24.85,'every hop',8.45,'bold',ha='center')
 
 fig.subplots_adjust(left=.01,right=.99,bottom=.01,top=.99)
-for ext in ('png','pdf'):
+for ext in ('png','pdf','svg'):
     fig.savefig(BASE.with_suffix('.'+ext),dpi=240,bbox_inches='tight',pad_inches=.12,
                 facecolor='white')
 plt.close(fig)

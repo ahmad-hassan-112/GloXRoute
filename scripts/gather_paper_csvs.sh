@@ -108,6 +108,14 @@ cp_file "$RUN/adaptive/adaptive_mean.csv"              "adaptive_mean.csv"
 cp_file "$RUN/adaptive/adaptive_paired_vs_oracle.csv"  "adaptive_paired_vs_oracle.csv"
 
 echo
+echo "── REVIEW ROUND 2: STALENESS BOUND + ACCOUNTABILITY (make novelty) ────"
+# These may live in a separate run folder: NOVELTY_RUN=outputs/novelty bash scripts/gather_paper_csvs.sh ...
+NRUN="${NOVELTY_RUN:-$RUN}"
+cp_file "$NRUN/bound/bound_check_summary.csv"                 "bound_check_summary.csv"
+cp_file "$NRUN/accountability/accountability_summary.csv"     "accountability_summary.csv"
+cp_file "$NRUN/accountability/accountability_trials.csv"      "accountability_trials.csv"
+
+echo
 echo "── RUN LOG ───────────────────────────────────────────────────────────"
 cp_file "$RUN/run.log" "run.log"
 

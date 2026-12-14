@@ -8,7 +8,7 @@ RUN_DIR ?= outputs/$(RUN_TS)
 RUN      = GLOXROUTE_RUN_DIR=$(RUN_DIR) $(PYTHON)
 LOG      = 2>&1 | tee -a $(RUN_DIR)/run.log
 
-.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability extra review paper figures clean
+.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability extra adaptive bound accountability novelty review paper figures clean
 
 ## Full pipeline: experiments + paper CSVs + figures/tables
 all: all_modes paper
@@ -88,6 +88,18 @@ extra: | $(RUN_DIR)
 ## Review round 2: adaptive (event-triggered) coordinator refresh under bursty dynamics
 adaptive: | $(RUN_DIR)
 	$(RUN) run_adaptive_experiments.py --out_dir $(RUN_DIR)/adaptive $(LOG)
+
+## Review round 2: per-task check of the staleness bound (Proposition 1), ~40 min
+bound: | $(RUN_DIR)
+	$(RUN) run_bound_check.py --out_dir $(RUN_DIR)/bound $(LOG)
+
+## Review round 2: accountability (misreporting agents, three record levels), ~15 min
+accountability: | $(RUN_DIR)
+	$(RUN) run_accountability_experiments.py --out_dir $(RUN_DIR)/accountability $(LOG)
+
+## Both new experiments only
+novelty: bound accountability
+	@echo "Done. Bound and accountability results saved under $(RUN_DIR)"
 
 ## Only what the Dec 2026 code changes affect (about 2 hours):
 ## new analysis experiments, the explanation audit with the exact
