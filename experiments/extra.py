@@ -1,5 +1,5 @@
 """
-run_extra_experiments.py - analysis experiments added in December 2026
+experiments/extra.py - analysis experiments added in December 2026
 (review round: "where does the gain come from?", refresh interval, deadlines).
 
 All experiments use the main scenario (power-law cluster, cfg.TOPOLOGY,
@@ -22,12 +22,12 @@ graph, tasks and (if enabled) load trajectory, so comparisons are paired.
              normal and congestion.            -> <out>/deadline/
 
 Usage (from the repository root):
-  python run_extra_experiments.py reference
-  python run_extra_experiments.py refresh
-  python run_extra_experiments.py deadline
-  python run_extra_experiments.py all            # all three
+  python -m experiments.extra reference
+  python -m experiments.extra refresh
+  python -m experiments.extra deadline
+  python -m experiments.extra all            # all three
   options: --seeds 42 43   --out_dir DIR   (default: cfg.OUTPUT_DIR)
-Quick test: GLOXROUTE_NSEEDS=1 python run_extra_experiments.py all
+Quick test: GLOXROUTE_NSEEDS=1 python -m experiments.extra all
 """
 import argparse, logging, os, random, time
 

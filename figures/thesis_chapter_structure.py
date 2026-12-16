@@ -48,7 +48,8 @@ path([(9.85,6.67),(11.95,6.67),(11.95,1.78),(9.85,1.78)],dashed=True)
 label(10.87,6.88,'Common model and metrics')
 ax.text(6,10.8,'THESIS STRUCTURE & RESEARCH RELATIONSHIPS',ha='center',va='center',fontsize=11,weight='bold',color=NAVY)
 fig.subplots_adjust(left=.025,right=.975,bottom=.025,top=.975)
-output = Path(__file__).resolve().parent
+output = Path(__file__).resolve().parent.parent / 'figs'   # project figs/ folder
+output.mkdir(exist_ok=True)
 for ext in ('png','svg'):
     fig.savefig(output / f'Figure_2_Chapter_Structure.{ext}',dpi=600,bbox_inches='tight',pad_inches=.12,facecolor='white')
 plt.show()

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-run_accountability_experiments.py — review round 2 (Dec 2026):
+experiments/accountability.py — review round 2 (Dec 2026):
 can an auditor, after the fact, find an agent that misreported its state, and
 say WHICH claim was false, from the routing records?
 
@@ -44,8 +44,8 @@ auditor's maximum statistic over honest control trials of the OTHER seeds
 (leave-one-seed-out), so every auditor runs at about a 5% false-alarm rate.
 
 Usage:
-  python run_accountability_experiments.py --seeds 42 123 --out_dir outputs/acc_pilot
-  python run_accountability_experiments.py --out_dir outputs/<run>/accountability
+  python -m experiments.accountability --seeds 42 123 --out_dir outputs/acc_pilot
+  python -m experiments.accountability --out_dir outputs/<run>/accountability
 """
 import argparse
 import copy
@@ -59,7 +59,7 @@ import time
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
 import core.config as cfg
 import core.utils as cu
 from core.network_builder import build_ioa_network
@@ -67,7 +67,7 @@ from core.task_generator import generate_tasks
 from core.metrics import set_jitter_seed, jitter_factor
 from core.coordinator import GlobalCoordinator
 from core.routers import HybridXAIRouter
-import run_extra_experiments as rx
+from experiments import extra as rx
 
 logging.getLogger().setLevel(logging.WARNING)
 

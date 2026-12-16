@@ -14,7 +14,7 @@ Metrics reported per scale:
   - coordinator build time
 
 Run:
-    python scalability.py --seeds 10
+    python -m experiments.scalability --seeds 10
 """
 
 import argparse

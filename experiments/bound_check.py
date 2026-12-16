@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-run_bound_check.py — empirical check of the staleness bound (Proposition 1,
+experiments/bound_check.py — empirical check of the staleness bound (Proposition 1,
 review round 2, Dec 2026).
 
 Proposition 1. Let w be the true hop cost and w~ the cost on the coordinator's
@@ -31,8 +31,8 @@ This script routes every task of the adaptive experiment and checks the bound
 per task with (a) the measured eps and (b) the certificate eps_cert.
 
 Usage:
-  python run_bound_check.py --seeds 42 123 --out_dir outputs/bound_pilot
-  python run_bound_check.py --out_dir outputs/<run>/bound
+  python -m experiments.bound_check --seeds 42 123 --out_dir outputs/bound_pilot
+  python -m experiments.bound_check --out_dir outputs/<run>/bound
 """
 import argparse
 import logging
@@ -45,7 +45,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
 import core.config as cfg
 import core.utils as cu
 from core.network_builder import build_ioa_network
@@ -54,8 +54,8 @@ from core.metrics import set_jitter_seed
 from core.routers import HybridXAIRouter
 from core.events import BurstyDynamics, SnapshotCoordinator
 from core.utils import capable_nodes, effective_edge_weight, source_can_solve
-import run_extra_experiments as rx
-from run_adaptive_experiments import ADAPTIVE
+from experiments import extra as rx
+from experiments.adaptive import ADAPTIVE
 
 logging.getLogger().setLevel(logging.WARNING)
 

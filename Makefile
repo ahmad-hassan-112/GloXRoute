@@ -8,7 +8,7 @@ RUN_DIR ?= outputs/$(RUN_TS)
 RUN      = GLOXROUTE_RUN_DIR=$(RUN_DIR) $(PYTHON)
 LOG      = 2>&1 | tee -a $(RUN_DIR)/run.log
 
-.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability extra adaptive bound accountability novelty review paper figures clean
+.PHONY: all all_modes datasets calibrate matrix generalization sweep dynamic ablation ablation_failure xai xai_compare weights scalability extra adaptive bound accountability novelty step2 review paper figures diagrams clean
 
 ## Full pipeline: experiments + paper CSVs + figures/tables
 all: all_modes paper
@@ -67,15 +67,15 @@ xai: | $(RUN_DIR)
 
 ## Ablation on the main scenario with 10% node failure
 ablation_failure: | $(RUN_DIR)
-	$(RUN) run_failure_ablation.py $(LOG)
+	$(RUN) -m experiments.failure_ablation $(LOG)
 
 ## Scorer weights: effective influence + +/-50% sensitivity (main scenario)
 weights: | $(RUN_DIR)
-	$(RUN) run_weight_analysis.py $(LOG)
+	$(RUN) -m experiments.weight_analysis $(LOG)
 
 ## Larger XAI audit (20 seeds) + SHAP/LIME on DRL-OR-S
 xai_compare: | $(RUN_DIR)
-	$(RUN) run_xai_comparison.py $(LOG)
+	$(RUN) -m experiments.xai_comparison $(LOG)
 
 scalability: | $(RUN_DIR)
 	$(RUN) -m experiments.scalability $(LOG)
@@ -83,19 +83,23 @@ scalability: | $(RUN_DIR)
 ## Review round (Dec 2026): effective-cost oracle, coordinator-only, grouped
 ## ablation, refresh-interval sweep, deadline-tightness sweep (main scenario)
 extra: | $(RUN_DIR)
-	$(RUN) run_extra_experiments.py all --out_dir $(RUN_DIR)/extra $(LOG)
+	$(RUN) -m experiments.extra all --out_dir $(RUN_DIR)/extra $(LOG)
 
 ## Review round 2: adaptive (event-triggered) coordinator refresh under bursty dynamics
 adaptive: | $(RUN_DIR)
-	$(RUN) run_adaptive_experiments.py --out_dir $(RUN_DIR)/adaptive $(LOG)
+	$(RUN) -m experiments.adaptive --out_dir $(RUN_DIR)/adaptive $(LOG)
 
 ## Review round 2: per-task check of the staleness bound (Proposition 1), ~40 min
 bound: | $(RUN_DIR)
-	$(RUN) run_bound_check.py --out_dir $(RUN_DIR)/bound $(LOG)
+	$(RUN) -m experiments.bound_check --out_dir $(RUN_DIR)/bound $(LOG)
 
 ## Review round 2: accountability (misreporting agents, three record levels), ~15 min
 accountability: | $(RUN_DIR)
-	$(RUN) run_accountability_experiments.py --out_dir $(RUN_DIR)/accountability $(LOG)
+	$(RUN) -m experiments.accountability --out_dir $(RUN_DIR)/accountability $(LOG)
+
+## Optional reviewer checks (audit, deadline SLAs, message bytes); see docs/step2_validation.md
+step2: | $(RUN_DIR)
+	$(RUN) -m experiments.step2_validation all --out-dir $(RUN_DIR)/step2 $(LOG)
 
 ## Both new experiments only
 novelty: bound accountability
@@ -111,11 +115,11 @@ review: extra xai xai_compare weights
 ## Collect paper CSVs from the run and rebuild all figures and tables
 paper:
 	bash scripts/gather_paper_csvs.sh $(RUN_DIR) paper_data
-	$(PYTHON) make_figures_tables.py --data paper_data --out figs
+	$(PYTHON) -m figures.make_figures_tables --data paper_data --out figs
 
 ## Figures/tables only, from an existing paper_data/
 figures:
-	$(PYTHON) make_figures_tables.py --data paper_data --out figs
+	$(PYTHON) -m figures.make_figures_tables --data paper_data --out figs
 
 clean:
 	find . -name "__pycache__" -type d -prune -exec rm -rf {} +

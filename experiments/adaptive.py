@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-run_adaptive_experiments.py — review round 2 (Dec 2026):
+experiments/adaptive.py — review round 2 (Dec 2026):
 event-triggered (adaptive) coordinator refresh under bursty dynamics.
 
 Scenario: main PLC topology (200 agents), normal load as the starting state,
@@ -19,8 +19,8 @@ The effective-cost oracle reads the true state for every task (|V| live agents
 charged per task).
 
 Usage:
-  python run_adaptive_experiments.py --seeds 42 43 --kappa 5 --out_dir outputs/adaptive_pilot
-  python run_adaptive_experiments.py --out_dir outputs/<run>/adaptive        # 20 seeds, kappa 1 and 5
+  python -m experiments.adaptive --seeds 42 43 --kappa 5 --out_dir outputs/adaptive_pilot
+  python -m experiments.adaptive --out_dir outputs/<run>/adaptive        # 20 seeds, kappa 1 and 5
 """
 import argparse
 import logging
@@ -32,7 +32,7 @@ import time
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
 import core.config as cfg
 import core.utils as cu
 import core.network_builder as nb
@@ -43,7 +43,7 @@ from core.routers import HybridXAIRouter
 from core.reference_routers import EffectiveCostOracleRouter
 from core.events import BurstyDynamics, SnapshotCoordinator
 from core.stats_utils import exact_wilcoxon
-import run_extra_experiments as rx
+from experiments import extra as rx
 
 logging.getLogger().setLevel(logging.WARNING)
 

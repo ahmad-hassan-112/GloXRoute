@@ -1,5 +1,5 @@
 """
-run_xai_comparison.py
+experiments/xai_comparison.py
 =====================
 (1) Larger interpretability audit of GloXRoute, and
 (2) comparison of GloXRoute's intrinsic explanations with SHAP and LIME
@@ -30,8 +30,8 @@ Metrics (computed on contested decisions: >= 2 candidates)
   time              : wall-clock time to produce one explanation.
 
 Run from the repository root (needs: pip install shap lime):
-    python run_xai_comparison.py                       # full run
-    python run_xai_comparison.py --quick               # small test run
+    python -m experiments.xai_comparison               # full run
+    python -m experiments.xai_comparison --quick       # small test run
 
 Outputs (default: <run folder>/xai_comparison/, where the run folder is the Makefile's
 timestamped outputs/<date> folder, or a new timestamped folder for direct runs):

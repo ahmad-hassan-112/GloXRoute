@@ -1,4 +1,21 @@
-# GloXRoute code changes (December 2026 revision)
+# GloXRoute changelog
+
+## 16 Dec 2026: folder restructure (no change to any result)
+- The runner scripts moved from the project root into `experiments/` (without the `run_` prefix)
+  and the figure scripts into `figures/`; run them from the project root with
+  `python3 -m experiments.<name>` or `python3 -m figures.make_figures_tables`.
+  `README.md` lists every old name, its new place and the new command.
+- `run_ba_failure_ablation.py` removed, as planned below: use
+  `python3 -m experiments.failure_ablation --topology barabasi_albert`.
+- `logging_utils.py` -> `core/`; `STEP2_README.md` and `README_experiments.txt` -> `docs/`;
+  this file was `CHANGES_dec2026.md`. `.DS_Store` removed from git and ignored.
+- `Makefile`: same targets and commands with the new paths, plus `make step2` (optional
+  reviewer checks) and `make diagrams` (Figure 1, scenario figure, thesis chapter map).
+- `figures/thesis_chapter_structure.py` now saves to `figs/` like the other figure scripts.
+- Checked: a small `main.py` run, `experiments.extra refresh` and `experiments.accountability`
+  (seed 42) give identical CSVs before and after the move, except wall-clock timing columns.
+
+## December 2026 revision
 
 Unzip in the `Experiments` folder (repo root), replacing existing files, then
 **delete `run_ba_failure_ablation.py`** (renamed to `run_failure_ablation.py`).

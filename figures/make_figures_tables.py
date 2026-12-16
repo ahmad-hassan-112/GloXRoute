@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-make_figures_tables.py
-======================
+figures/make_figures_tables.py
+==============================
 Regenerates every data figure of the GloXRoute paper and writes all result
 tables, from the paper_data/ folder produced by scripts/gather_paper_csvs.sh.
 
 Usage
 -----
-    python make_figures_tables.py                       # ./paper_data -> ./figs
-    python make_figures_tables.py --data paper_data --out figs
+    python -m figures.make_figures_tables               # ./paper_data -> ./figs
+    python -m figures.make_figures_tables --data paper_data --out figs
 
 Experimental design behind the figures
 --------------------------------------
@@ -726,7 +726,7 @@ def fig16_weights(data_dir, out_dir):
 
 # ════════════════════════════════════════════════════════════════════════════
 # Review round (Dec 2026): oracle, coordinator-only, grouped ablation,
-# coordinator refresh interval, fixed deadlines  (run_extra_experiments.py)
+# coordinator refresh interval, fixed deadlines  (experiments/extra.py)
 # Everything is computed from the per-seed *_all.csv files, so the means,
 # confidence intervals and p-values below never depend on the *_mean.csv files.
 # ════════════════════════════════════════════════════════════════════════════

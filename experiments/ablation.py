@@ -10,8 +10,8 @@ Runs 5 ablated variants of HybridXAI to show which components matter:
   no_protocol   — remove protocol compatibility term
 
 Run with:
-  python ablation.py
-  python ablation.py --multiseed
+  python -m experiments.ablation
+  python -m experiments.ablation --multiseed
 """
 
 import argparse, logging, os, random, time

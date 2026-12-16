@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent, additive reviewer checks for GloXRoute v4. See STEP2_README.md."""
+"""Independent, additive reviewer checks for GloXRoute v4. See docs/step2_validation.md."""
 import argparse
 import copy
 import json
@@ -17,8 +17,8 @@ from core.events import SnapshotCoordinator, BurstyDynamics
 from core.routers import HybridXAIRouter, ShortestPathRouter
 from core.reference_routers import EffectiveCostOracleRouter
 from core.metrics import realised_latency, set_jitter_seed, _uniform
-import run_extra_experiments as rx
-import run_accountability_experiments as ac
+from experiments import extra as rx
+from experiments import accountability as ac
 
 
 def setup(seed, kappa, condition='normal'):

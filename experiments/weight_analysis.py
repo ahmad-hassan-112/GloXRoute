@@ -1,5 +1,5 @@
 """
-run_weight_analysis.py — how much do GloXRoute's scoring weights matter?
+experiments/weight_analysis.py — how much do GloXRoute's scoring weights matter?
 
 Two analyses of the glass-box scorer weights (core.routers.HybridXAIRouter.
 SCORE_WEIGHTS), both on the main scenario topology (cfg.TOPOLOGY):
@@ -26,8 +26,8 @@ SCORE_WEIGHTS), both on the main scenario topology (cfg.TOPOLOGY):
     latency against the default weights (mean and 95% CI over seeds).
 
 Usage (from the repository root):
-    python run_weight_analysis.py                  # 20 seeds, 20 random draws
-    python run_weight_analysis.py --seeds 3 --draws 3   # quick test
+    python -m experiments.weight_analysis          # 20 seeds, 20 random draws
+    python -m experiments.weight_analysis --seeds 3 --draws 3   # quick test
 
 Outputs (default: <run folder>/weight_analysis/):
     weights_influence.csv             effective influence per feature

@@ -1,13 +1,19 @@
+"""
+experiments/failure_ablation.py — component ablation with 10% node failure.
+
+Default topology: the main scenario (power-law cluster, cfg.TOPOLOGY).
+    python -m experiments.failure_ablation
+    python -m experiments.failure_ablation --topology barabasi_albert
+"""
 import argparse, os, sys
 
 # ---- 1. set the condition BEFORE importing any simulator module ----------
 import core.config as cfg
 cfg.FAILURE_RATE = 0.10
 cfg.CONGESTION_SCENARIO = False
-cfg.TOPOLOGY = "barabasi_albert"
 
 import pandas as pd
-from scipy.stats import wilcoxon
+from core.stats_utils import exact_wilcoxon   # exact p-values with ties
 from experiments import ablation          # imports core.network_builder now
 import core.network_builder as nb
 assert nb.FAILURE_RATE == 0.10, "failure rate not applied; run from repo root in a fresh process"
@@ -24,12 +30,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--seeds", type=int, nargs="*", default=None,
                    help="default: the 20 evaluation seeds in core/config.py")
-    p.add_argument("--out_dir", default=os.path.join(cfg.OUTPUT_DIR, "ablation_ba_failure"),
-                   help="default: <run folder>/ablation_ba_failure; the Makefile sets the run folder")
+    p.add_argument("--topology", default=cfg.TOPOLOGY,
+                   help="default: the main scenario topology (cfg.TOPOLOGY)")
+    p.add_argument("--out_dir", default=os.path.join(cfg.OUTPUT_DIR, "ablation_failure"),
+                   help="default: <run folder>/ablation_failure; the Makefile sets the run folder")
     a = p.parse_args()
     seeds = a.seeds or cfg.SEEDS
 
-    ablation.run_ablation(seeds=seeds, topology="barabasi_albert",
+    cfg.TOPOLOGY = a.topology
+    ablation.run_ablation(seeds=seeds, topology=a.topology,
                           num_agents=cfg.NUM_AGENTS, num_tasks=cfg.NUM_TASKS,
                           out_dir=a.out_dir)
 
@@ -52,14 +61,14 @@ def main():
         for metric in ["routing_score", "deadline_miss_rate", "avg_effective_latency", "success_rate"]:
             x, y = full[metric].values, v[metric].values
             try:
-                pval = wilcoxon(x, y).pvalue if len(x) >= 5 and (x != y).any() else float("nan")
+                pval = exact_wilcoxon(x, y) if len(x) >= 5 and (x != y).any() else float("nan")
             except ValueError:
                 pval = float("nan")
             rows.append(dict(variant=m, metric=metric, full_mean=x.mean(), variant_mean=y.mean(),
                              diff=y.mean() - x.mean(), p_wilcoxon=pval, n_seeds=len(x)))
     pd.DataFrame(rows).to_csv(os.path.join(a.out_dir, "ablation_paired_tests.csv"), index=False)
 
-    print("\nBA-failure ablation (paper composite):")
+    print(f"\nFailure ablation on {a.topology} (paper composite):")
     print(df.groupby("method")[["success_rate", "deadline_miss_rate", "avg_effective_latency",
                                  "protocol_mismatch_rate", "routing_score"]].mean().round(4).to_string())
     print("\nSaved to", a.out_dir)
