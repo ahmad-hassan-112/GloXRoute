@@ -1,46 +1,3 @@
-"""
-experiments/xai_comparison.py
-=====================
-(1) Larger interpretability audit of GloXRoute, and
-(2) comparison of GloXRoute's intrinsic explanations with SHAP and LIME
-    applied to the real DRL-OR-S policy.
-
-Everything uses the repository code unchanged:
-  * GloXRoute decisions come from core.routers.HybridXAIRouter(record_trace=True)
-    and are audited with the functions in experiments/xai_eval.py, now over all
-    20 evaluation seeds instead of one (larger sample).
-  * DRL-OR-S is core.learned_routers.DRLORSRouter, trained exactly as in the
-    main experiment (transfer mode, held-out graphs). Its decisions are logged by
-    replaying its greedy routing loop with the same feature function and policy;
-    every logged path is checked against DRLORSRouter.route().
-  * SHAP (KernelExplainer) and LIME (LimeTabularExplainer, regression mode)
-    explain the policy's per-candidate score, i.e. the quantity DRL-OR-S takes
-    the argmax over.
-
-Metrics (computed on contested decisions: >= 2 candidates)
-  decision fidelity : does the explanation reproduce the decision? The
-                      explanation-reconstructed scores of the chosen candidate
-                      and the runner-up are compared; fidelity = fraction of
-                      decisions where the chosen candidate still wins.
-  score error       : |reconstructed score - true score| of the chosen candidate,
-                      relative to the true score gap to the runner-up.
-  stability         : the same decision explained twice with different random
-                      seeds; Jaccard similarity of the top-3 features and Spearman
-                      correlation of the attributions.
-  time              : wall-clock time to produce one explanation.
-
-Run from the repository root (needs: pip install shap lime):
-    python -m experiments.xai_comparison               # full run
-    python -m experiments.xai_comparison --quick       # small test run
-
-Outputs (default: <run folder>/xai_comparison/, where the run folder is the Makefile's
-timestamped outputs/<date> folder, or a new timestamped folder for direct runs):
-    gloxroute_audit_summary.csv            larger GloXRoute audit (all seeds)
-    gloxroute_feature_consistency.csv
-    gloxroute_counterfactuals.csv
-    xai_comparison_summary.csv             GloXRoute vs SHAP vs LIME
-    xai_comparison_per_decision.csv
-"""
 import argparse, contextlib, io, math, os, random, time, warnings
 import numpy as np
 import pandas as pd
@@ -49,7 +6,6 @@ from scipy.stats import spearmanr
 import core.config as cfg
 cfg.FAILURE_RATE = 0.0
 cfg.CONGESTION_SCENARIO = False
-# topology: the main scenario (cfg.TOPOLOGY, power-law cluster)
 
 from core.network_builder import build_ioa_network
 from core.task_generator import generate_tasks
@@ -61,7 +17,7 @@ from experiments import xai_eval
 import logging
 
 warnings.filterwarnings("ignore")
-logging.getLogger("shap").setLevel(logging.WARNING)      # shap logs every phi vector at INFO
+logging.getLogger("shap").setLevel(logging.WARNING)   
 
 DRL_FEATURES = ["delivers_here", "progress_ratio", "hop_cost", "reachable", "load",
                 "reliability", "resource", "proto_match", "onward_options",
@@ -69,10 +25,6 @@ DRL_FEATURES = ["delivers_here", "progress_ratio", "hop_cost", "reachable", "loa
 W = HybridXAIRouter.SCORE_WEIGHTS
 GLOX_FEATURES = list(W)
 
-
-# ===================================================================== #
-#  Part 1: GloXRoute audit over many seeds                              #
-# ===================================================================== #
 def gloxroute_audit(seeds, out_dir):
     traces, fid_rows, cf_all = [], [], []
     for s in seeds:
@@ -121,7 +73,7 @@ def gloxroute_intrinsic_metrics(traces, n_max, rng):
         feas = sorted([r for r in h["rows"] if r["node"] in h["feasible"]], key=lambda r: -r["tie_score"])
         win, ru = feas[0], feas[1]
         t0 = time.perf_counter()
-        contrib = {f: W[f] * win[f] for f in GLOX_FEATURES}      # the explanation
+        contrib = {f: W[f] * win[f] for f in GLOX_FEATURES}
         times.append((time.perf_counter() - t0) * 1000)
         rec_win = sum(contrib.values())
         rec_ru = sum(W[f] * ru[f] for f in GLOX_FEATURES)
@@ -130,15 +82,10 @@ def gloxroute_intrinsic_metrics(traces, n_max, rng):
         err.append(abs(rec_win - win["tie_score"]) / gap)
     return dict(method="GloXRoute (intrinsic)", decisions=len(idx),
                 decision_fidelity=float(np.mean(fid)), median_rel_score_error=float(np.median(err)),
-                stability_jaccard_top3=1.0, stability_spearman=1.0,     # deterministic by construction
+                stability_jaccard_top3=1.0, stability_spearman=1.0,
                 time_ms_per_explanation=float(np.mean(times)))
 
-
-# ===================================================================== #
-#  Part 2: DRL-OR-S decisions                                            #
-# ===================================================================== #
 def drl_decisions(seeds):
-    """Replay DRL-OR-S's greedy loop and log every contested decision."""
     logs = []
     for s in seeds:
         random.seed(s); np.random.seed(s)
@@ -168,7 +115,7 @@ def drl_decisions(seeds):
                     ru = int(np.argsort(-z)[1])
                     logs.append(dict(seed=s, task_id=task.task_id, X=X, chosen=a, runner_up=ru))
                 current = cands[a]; path.append(current); visited.add(current)
-            # consistency check against the router itself
+
             ref = router.route(G, agents, task).path
             assert ref == path, f"replay differs from DRLORSRouter.route() (seed {s}, task {task.task_id})"
             n_checked += 1
@@ -203,20 +150,17 @@ def explain_lime(f, train, x, seed, num_samples):
     with contextlib.redirect_stdout(io.StringIO()):
         e = ex.explain_instance(x, f, num_features=len(DRL_FEATURES), num_samples=num_samples)
     dt = (time.perf_counter() - t0) * 1000
-    key = 1 if 1 in e.as_map() else 0      # regression explanations are stored under label 1
+    key = 1 if 1 in e.as_map() else 0
     w = np.zeros(len(DRL_FEATURES))
     for i, v in e.as_map()[key]:
         w[i] = v
     b = e.intercept[key] if isinstance(e.intercept, dict) else e.intercept
-    # sanity check: our reconstruction must equal LIME's own local prediction
     lp = float(np.ravel(e.local_pred)[0])
     assert abs((b + float(((x - ex.scaler.mean_) / ex.scaler.scale_) @ w)) - lp) < 1e-6, "LIME reconstruction mismatch"
     return w, float(b), ex, dt
 
 
 def lime_predict(ex, w, intercept, x):
-    """Apply LIME's local linear surrogate to a point, in the scaled feature
-    space LIME fits it in: (x - mean) / scale."""
     xs = (x - ex.scaler.mean_) / ex.scaler.scale_
     return intercept + float(xs @ w)
 
@@ -255,11 +199,9 @@ def main():
         xw, xr = L["X"][L["chosen"]], L["X"][L["runner_up"]]
         zw, zr = float(f(xw)[0]), float(f(xr)[0])
         gap = max(zw - zr, 1e-9)
-        # SHAP: explain winner and runner-up, reconstruct both scores
         pw, base, t_s = explain_shap(f, background, xw, seed=1, nsamples=a.shap_nsamples)
         pr, _, _ = explain_shap(f, background, xr, seed=1, nsamples=a.shap_nsamples)
         sw, sr = base + pw.sum(), base + pr.sum()
-        # LIME: local surrogate around the winner, applied to winner and runner-up
         lw, b, ex, t_l = explain_lime(f, allX, xw, seed=1, num_samples=a.lime_samples)
         lw_pred, lr_pred = lime_predict(ex, lw, b, xw), lime_predict(ex, lw, b, xr)
         row = dict(seed=L["seed"], task_id=L["task_id"], true_winner=zw, true_runner_up=zr,

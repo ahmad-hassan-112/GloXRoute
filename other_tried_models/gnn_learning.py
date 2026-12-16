@@ -1,18 +1,3 @@
-"""
-gnn_learning.py — GNN learned scorer (ABLATION ONLY).
-
-Key fixes vs original
----------------------
-1. set_graph_context() must be called before train/predict — no silent
-   crashes when G/agents are None.
-2. coordinator.guidance / .next_hop now use the lazy proxy correctly
-   (no .get({}) dict calls on the proxy).
-3. Schema version checked on load().
-4. NNDatasetBuilder / GNNDatasetBuilder references removed from
-   prepare_datasets import chain (was causing circular import).
-5. _sample_features() uses the lazy accessor pattern, not dict.get().
-"""
-
 import os, logging
 import numpy as np
 import pandas as pd
@@ -27,11 +12,6 @@ from core.config import (
 )
 
 GNN_SCHEMA_VERSION = "v2"
-
-
-# ================================================================== #
-#  Model                                                               #
-# ================================================================== #
 
 class GraphSAGEEncoder(nn.Module):
     def __init__(self, node_input_dim, hidden_dim):
@@ -60,11 +40,6 @@ class GNNCandidateScorer(nn.Module):
         x = torch.cat([h_cur, h_cand, cap_onehot, sample_feats], dim=1)
         return self.mlp(x)
 
-
-# ================================================================== #
-#  Learner                                                             #
-# ================================================================== #
-
 class GNNHybridLearner:
 
     SAMPLE_DIM = 4   # lat, bw, global_hint, rec_match
@@ -81,13 +56,11 @@ class GNNHybridLearner:
             "cuda" if torch.cuda.is_available() else "cpu"
         )
 
-        # Set by set_graph_context()
         self.G = self.agents = self.coordinator = None
         self.node_features = self.adj_norm = None
         self.edge_lat = self.edge_bw = None
         self.encoder  = self.scorer = None
 
-    # -------------------------------------------------------------- #
     def set_graph_context(self, G, agents, coordinator):
         self.G           = G
         self.agents      = agents
@@ -137,7 +110,6 @@ class GNNHybridLearner:
             bw[u, v]  = bw[v, u]  = self.G[u][v]["bandwidth"] / 5.0
         return torch.tensor(lat), torch.tensor(bw)
 
-    # -------------------------------------------------------------- #
     def _prepare(self, df):
         cur  = torch.tensor(df["current_node"].values,   dtype=torch.long)
         cand = torch.tensor(df["candidate_node"].values, dtype=torch.long)
@@ -149,7 +121,6 @@ class GNNHybridLearner:
         return cur, cand, req, y
 
     def _sample_features(self, cur_idx, cand_idx, req_idx):
-        """Coordinator guidance and recommendation for each sample."""
         lat = self.edge_lat[cur_idx, cand_idx].view(-1, 1)
         bw  = self.edge_bw[cur_idx,  cand_idx].view(-1, 1)
 
@@ -177,7 +148,6 @@ class GNNHybridLearner:
         samp     = self._sample_features(cur_idx, cand_idx, req_idx)
         return self.scorer(h_cur, h_cand, cap_oh, samp)
 
-    # -------------------------------------------------------------- #
     def train(self, train_df, val_df=None, output_dir=OUTPUT_DIR, logger=None):
         assert self.encoder is not None, "Call set_graph_context() first."
         os.makedirs(output_dir, exist_ok=True)
@@ -295,6 +265,4 @@ class GNNHybridLearner:
         self.scorer.to(self.device).eval()
         return self
 
-
-# Alias so old code that imports GNNDatasetBuilder still loads
-GNNDatasetBuilder = None   # replaced by prepare_datasets.build_gnn_dataset
+GNNDatasetBuilder = None

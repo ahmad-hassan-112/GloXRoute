@@ -1,12 +1,3 @@
-#!/usr/bin/env bash
-# gather_paper_csvs.sh
-# Copies only the small, paper-relevant CSVs into paper_data/
-# Nothing large (no per-seed all_results.csv, no raw files)
-#
-# Usage:
-#   bash gather_paper_csvs.sh outputs/2026-09-03_15-46-09
-#   bash gather_paper_csvs.sh outputs/2026-09-03_15-46-09 paper_data
-
 set -euo pipefail
 
 RUN="${1:?Usage: bash gather_paper_csvs.sh <run_folder> [dest]}"
@@ -37,7 +28,7 @@ cp_file() {
 }
 
 echo "── MAIN SCENARIO + GENERALISATION (multiseed_all.csv per topology x condition) ──"
-# folder name (as written by main.py)  ->  short name used by make_figures_tables.py
+
 for pair in powerlaw_cluster:plc barabasi_albert:ba watts_strogatz:ws erdos_renyi:er sbm:sbm tree:tree; do
     topo="${pair%%:*}"; short="${pair##*:}"
     cp_file "$RUN/${topo}/multiseed_all.csv"            "${short}_normal_multiseed_all.csv"
@@ -109,7 +100,7 @@ cp_file "$RUN/adaptive/adaptive_paired_vs_oracle.csv"  "adaptive_paired_vs_oracl
 
 echo
 echo "── REVIEW ROUND 2: STALENESS BOUND + ACCOUNTABILITY (make novelty) ────"
-# These may live in a separate run folder: NOVELTY_RUN=outputs/novelty bash scripts/gather_paper_csvs.sh ...
+
 NRUN="${NOVELTY_RUN:-$RUN}"
 cp_file "$NRUN/bound/bound_check_summary.csv"                 "bound_check_summary.csv"
 cp_file "$NRUN/accountability/accountability_summary.csv"     "accountability_summary.csv"

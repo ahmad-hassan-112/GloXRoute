@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-"""Independent, additive reviewer checks for GloXRoute v4. See docs/step2_validation.md."""
 import argparse
 import copy
 import json
@@ -31,7 +29,6 @@ def setup(seed, kappa, condition='normal'):
 
 
 def eligible(agents, task):
-    # Match paper's exclusion of source-capability pairs, including failed sources.
     return task.required_capability not in agents[task.source].capabilities
 
 
@@ -44,7 +41,6 @@ def outcome(G, agents, task, path):
 
 
 def paired_summary(df, groups, ref, metrics, out):
-    # Each seed is the independent unit. Bootstrap paired mean differences.
     rng = np.random.default_rng(73219)
     rows = []
     for key, g in df.groupby(groups):
@@ -62,7 +58,6 @@ def paired_summary(df, groups, ref, metrics, out):
 
 
 def route_claims(G, claimed, tasks, cost_only):
-    # Independent routes, identical raw selected-hop logging in both arms.
     coord = GlobalCoordinator(G, claimed); coord.update_guidance()
     router = HybridXAIRouter(coord, cost_only=cost_only, record_trace=True)
     w = cu.effective_edge_weight(claimed)
@@ -82,7 +77,6 @@ def route_claims(G, claimed, tasks, cost_only):
 
 
 def observe_paired(H,true,seed,trial):
-    # Same retry variate for the same task/hop/link, independent of router ordering.
     O = H.copy(); kap=cfg.CONGESTION_LAMBDA
     trans=np.array([true[u].protocol!=true[v].protocol for u,v in zip(H.u,H.v)])
     cost=H.ell.to_numpy()+cfg.PROTOCOL_PENALTY*trans+kap*np.maximum([true[u].load for u in H.u],[true[v].load for v in H.v])
@@ -119,7 +113,6 @@ def audit_run(a,out):
             pd.concat(parts).to_csv(out/'audit_raw.csv',index=False)
             print('audit',kap,seed,'done',flush=True)
     raw=pd.concat(parts,ignore_index=True)
-    # Same leave-one-seed-out false-alarm calibration, separately per routing arm.
     scored=pd.concat([ac.score(g) for _,g in raw.groupby('method')],ignore_index=True)
     scored.to_csv(out/'audit_trials.csv',index=False)
     pd.concat([ac.summary(g).assign(method=m) for m,g in scored.groupby('method')]).to_csv(out/'audit_summary.csv',index=False)
@@ -131,8 +124,6 @@ def audit_run(a,out):
 
 def deadline_seed(seed,kap,condition,slas):
     G,agents,tasks=setup(seed,kap,condition)
-    # Fixed user-supplied absolute routing SLAs; no oracle or graph used to generate them.
-    # Route once for each SLA because the absolute deadline may alter decisions.
     rows=[]
     for sla in slas:
         for method in ['GloXRoute','CoordinatorOnly','Oracle','ShortestPath']:
@@ -144,7 +135,6 @@ def deadline_seed(seed,kap,condition,slas):
                 if not eligible(agents,task): continue
                 t=copy.copy(task)
                 if isinstance(router,HybridXAIRouter):
-                    # Existing API expects a factor times cached d0. Convert without oracle access.
                     d0=coord.distance[t.source][t.required_capability]
                     t.deadline=sla/d0 if math.isfinite(d0) and d0>0 else 1.0
                     router.trace=[]
@@ -182,7 +172,6 @@ class ByteCoordinator(SnapshotCoordinator):
         self.collection_bytes=self.guidance_bytes=0
         self.wire_count=0
         super().start()
-        # Existing experiment excludes initial state acquisition. Report separately.
         self.bootstrap_bytes=sum(encoded(dict(type='initial_state',agent=int(n),load=float(a.load),failed=bool(a.failed),protocol=a.protocol,capabilities=sorted(a.capabilities))) for n,a in self.agents.items())
 
     def observe(self):
@@ -228,7 +217,6 @@ def byte_seed(seed,kap):
             path=router.route(G,agents,t).path
             if eligible(agents,t):
                 n+=1; ok,delay=outcome(G,agents,t,path)
-                # Original relative deadline for the byte experiment, to match the dynamic benchmark.
                 optimum=cu.shortest_capability_latency(G,agents,t)
                 miss+=int(not ok or delay>t.deadline*optimum)
             dyn.step()

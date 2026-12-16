@@ -1,71 +1,3 @@
-#!/usr/bin/env python3
-"""
-figures/make_figures_tables.py
-==============================
-Regenerates every data figure of the GloXRoute paper and writes all result
-tables, from the paper_data/ folder produced by scripts/gather_paper_csvs.sh.
-
-Usage
------
-    python -m figures.make_figures_tables               # ./paper_data -> ./figs
-    python -m figures.make_figures_tables --data paper_data --out figs
-
-Experimental design behind the figures
---------------------------------------
-* Main scenario: power-law cluster (PLC, Holme-Kim, p = 0.30), 200 agents,
-  mean degree 6, under normal load, congestion and 10% node failure.
-* Generalisation: BA, WS, ER, SBM and tree with the same size and degree.
-* Sweeps on PLC (normal): mean degree 10 and 14, and 400 agents.
-* Scalability on PLC from 200 to 6,400 agents.
-
-Figures (PDF + PNG)
--------------------
-    fig1_architecture.pdf        -- architecture diagram (NOT generated here)
-    fig2_topologies              -- main scenario topology + generalisation topologies
-    fig3_capability              -- Zipf capability assignment (200 agents)
-    fig4_routing_score           -- composite score, all methods, main scenario
-    fig5_eff_latency             -- effective latency (ms), all methods, main scenario
-    fig6_deadline_protocol       -- deadline miss, protocol mismatch, protocol crossings
-    fig7_scalability             -- decision time + effective latency vs. network size
-    fig8_ablation                -- ablation as paired differences from the full model (95% CI)
-    fig9_xai                     -- GloXRoute feature attribution
-    fig10_effect_sizes           -- Cohen's d and seed wins vs. every baseline, every configuration
-    fig11_failure                -- normal vs. 10% node failure (main scenario)
-    fig12_tradeoff               -- deadline miss vs. control overhead / decision time
-    fig13_xai_comparison         -- GloXRoute vs. SHAP/LIME on DRL-OR-S (if available)
-    fig14_generalization         -- every method on every topology family
-    fig15_degree_size            -- mean-degree sweep and network size (main scenario)
-    fig16_weights                -- effective influence and sensitivity of the scorer weights
-    fig17_reference              -- GloXRoute vs coordinator-only, effective-cost oracle, ShortestPath
-    fig18_grouped_ablation       -- paired difference from GloXRoute: oracle, coordinator-only, grouped ablations
-    fig19_refresh                -- coordinator refresh interval: overhead vs route quality (static/dynamic loads)
-    fig20_deadline               -- deadline miss rate at fixed deadline factors (with/without deadline filter)
-    fig21_adaptive               -- messages vs extra deadline misses: fixed vs adaptive refresh (kappa 1, 5)
-    fig22_accountability         -- misreporting agent + false claim identified, by record type and lie type
-    fig23_accountability_evidence-- identification vs length of the audited record
-  Tables (review round 2): figs/review2_tables_output.txt (+ review_adaptive_paired.csv,
-    review_bound_table.csv, review_accountability_table.csv)
-
-Tables
-------
-    <out>/tables_output.txt      (every quantity is printed with its unit)
-    <out>/review_tables_output.txt   review-round tables (reference, refresh, deadline)
-    <out>/review_*_summary.csv, review_*_paired.csv   the same numbers as CSV
-
-Units
------
-    latency / effective latency / decision time : ms (latencies over DELIVERED tasks)
-    deadline miss, success, protocol mismatch   : %  (tables) / fraction (CSV);
-                                                  an undelivered task counts as a deadline miss
-    control overhead                            : messages per task
-    protocol crossings                          : mismatched hops per task
-    composite routing score                     : dimensionless, 0-1
-
-All composite scores use the paper formula (weights 4:4:4:3:2 over effective
-latency, deadline, protocol, hops and stretch; overhead excluded).
-Optional inputs are skipped with a warning when their CSVs are missing.
-"""
-
 import argparse, os, sys
 from pathlib import Path
 
@@ -76,11 +8,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from scipy import stats
-from core.stats_utils import exact_wilcoxon   # exact p-values with ties (Dec 2026)
+from core.stats_utils import exact_wilcoxon
 
-# ════════════════════════════════════════════════════════════════════════════
-# Style and constants
-# ════════════════════════════════════════════════════════════════════════════
 COLORS = {
     "GloXRoute": "#1F4E79", "DRL-OR-S": "#00897B", "AgentNet": "#AD1457",
     "BiRouter": "#E65100", "ShortestPath": "#C00000", "Centralized": "#808080",
@@ -96,7 +25,7 @@ METHOD_MAP = {
     "Centralized": "Centralized", "ShortestPath": "ShortestPath",
     "RPL_MRHOF": "RPL", "DPQ_MOQL": "DPQ",
 }
-MAIN = "PLC"                                         # main scenario topology
+MAIN = "PLC"
 TOPO_ORDER = ["PLC", "BA", "WS", "ER", "SBM", "Tree"]
 TOPO_FILE = {"PLC": "plc", "BA": "ba", "WS": "ws", "ER": "er", "SBM": "sbm", "Tree": "tree"}
 COND_ORDER = ["normal", "congestion", "failure"]
@@ -117,10 +46,6 @@ plt.rcParams.update({
     "axes.grid": True, "grid.alpha": 0.3, "grid.linestyle": "--",
 })
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Helpers
-# ════════════════════════════════════════════════════════════════════════════
 def composite(df):
     """Paper composite score (overhead excluded, weights 4:4:4:3:2)."""
     return (4 / (1 + df.avg_effective_latency) + 4 * (1 - df.deadline_miss_rate)
@@ -158,7 +83,6 @@ def _read_multiseed(path, topology, condition):
 
 
 def load_main(data_dir):
-    """Load every topology x condition result file that exists."""
     frames = []
     for t in TOPO_ORDER:
         for c in COND_ORDER:
@@ -190,7 +114,7 @@ def load_ablation(data_dir, fname):
     if not path.exists():
         return None
     d = pd.read_csv(path)
-    d["routing_score"] = composite(d)          # always the paper formula
+    d["routing_score"] = composite(d)
     return d
 
 
@@ -206,27 +130,23 @@ def methods_in(df):
 def main_df(all_df):
     return all_df[all_df.topology == MAIN]
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 2 – main scenario topology (plc) + five generalisation topologies
-# ════════════════════════════════════════════════════════════════════════════
 def fig2_topologies(out_dir):
     try:
         import networkx as nx
     except ImportError:
         print("  skipping fig2 — networkx not installed"); return
 
-    n, d, seed = 100, 6, 42          # same size and mean degree for every family (display size)
+    n, d, seed = 100, 6, 42
 
     def largest_cc(G):
         return G.subgraph(max(nx.connected_components(G), key=len)).copy()
 
     def random_tree(n, seed):
-        if hasattr(nx, "random_labeled_tree"):          # networkx >= 3.4
+        if hasattr(nx, "random_labeled_tree"):
             return nx.random_labeled_tree(n, seed=seed)
         return nx.random_tree(n, seed=seed)
 
-    sizes = [13, 13, 13, 13, 12, 12, 12, 12]           # 8 blocks, 100 agents
+    sizes = [13, 13, 13, 13, 12, 12, 12, 12]
     p_in, p_out = 0.40, 0.012
     probs = [[p_in if i == j else p_out for j in range(8)] for i in range(8)]
 
@@ -268,7 +188,7 @@ def fig2_topologies(out_dir):
                      fontsize=10.5, fontweight="bold" if main else "normal",
                      color="#C00000" if main else "black")
         ax.axis("off")
-        if main:                                        # frame the main scenario panel
+        if main:
             ax.add_patch(plt.Rectangle((0, 0), 1, 1, transform=ax.transAxes, fill=False,
                                        edgecolor="#C00000", lw=2, clip_on=False))
 
@@ -283,15 +203,12 @@ def fig2_topologies(out_dir):
     save(fig, out_dir, "fig2_topologies")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 3 – capability distribution (computed with the simulator's own quota)
-# ════════════════════════════════════════════════════════════════════════════
 def fig3_capability(out_dir, num_agents=200):
     try:
         from core.network_builder import _capability_quota
         quota = _capability_quota(num_agents)
         caps, counts = list(quota), [quota[c] for c in quota]
-    except Exception as e:                               # run outside the repo
+    except Exception as e:
         print(f"  fig3: could not import the simulator ({e}); skipped"); return
     order = np.argsort(counts)[::-1]
     caps = [caps[i] for i in order]; counts = [counts[i] for i in order]
@@ -307,10 +224,6 @@ def fig3_capability(out_dir, num_agents=200):
     fig.tight_layout()
     save(fig, out_dir, "fig3_capability")
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figures 4 & 5 – composite score and effective latency, main scenario
-# ════════════════════════════════════════════════════════════════════════════
 def _grouped(df, configs, metric, ylabel, name, out_dir, zoom):
     methods = methods_in(df)
     means = df.groupby(["topology", "condition", "method"])[metric].mean()
@@ -347,10 +260,6 @@ def fig5_eff_latency(all_df, out_dir):
     _grouped(d, configs_in(d), "avg_effective_latency", "effective latency (ms)",
              "fig5_eff_latency", out_dir, zoom=False)
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 6 – deadline miss, protocol mismatch, protocol crossings (main scenario)
-# ════════════════════════════════════════════════════════════════════════════
 def fig6_deadline_protocol(all_df, out_dir):
     d = main_df(all_df)
     order = methods_in(d)
@@ -372,10 +281,6 @@ def fig6_deadline_protocol(all_df, out_dir):
     fig.tight_layout()
     save(fig, out_dir, "fig6_deadline_protocol")
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 7 – scalability
-# ════════════════════════════════════════════════════════════════════════════
 def fig7_scalability(data_dir, out_dir):
     p = Path(data_dir) / "scalability_summary.csv"
     if not p.exists():
@@ -416,9 +321,6 @@ def fig7_scalability(data_dir, out_dir):
     save(fig, out_dir, "fig7_scalability")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 8 – ablation as paired differences from the full model (95% CI)
-# ════════════════════════════════════════════════════════════════════════════
 ABL_PANELS = [("deadline_miss_rate", "Δ deadline miss (pp)", 100),
               ("avg_effective_latency", "Δ effective latency (ms)", 1),
               ("success_rate", "Δ success rate (pp)", 100),
@@ -455,8 +357,6 @@ def fig8_ablation(data_dir, out_dir):
             ax.barh(range(len(names)), means, xerr=errs, color=cols, capsize=3,
                     edgecolor="black", linewidth=0.4, zorder=3)
             ax.axvline(0, color="0.2", lw=0.8)
-            # linear axis; every value is printed, so effects far smaller than
-            # the coordinator's remain readable as numbers
             lo = min([m - e for m, e in zip(means, errs)] + [0])
             hi = max([m + e for m, e in zip(means, errs)] + [0])
             span = (hi - lo) or 1.0
@@ -473,10 +373,6 @@ def fig8_ablation(data_dir, out_dir):
     fig.tight_layout()
     save(fig, out_dir, "fig8_ablation")
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 9 – feature attribution (prefers the 20-seed audit)
-# ════════════════════════════════════════════════════════════════════════════
 def fig9_xai(data_dir, out_dir):
     for fname in ["gloxroute_feature_consistency.csv", "feature_consistency.csv"]:
         p = Path(data_dir) / fname
@@ -496,10 +392,6 @@ def fig9_xai(data_dir, out_dir):
     save(fig, out_dir, "fig9_xai")
     print(f"    (source: {fname})")
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 10 – effect sizes vs. every baseline, every configuration
-# ════════════════════════════════════════════════════════════════════════════
 def fig10_effect_sizes(all_df, out_dir):
     configs = configs_in(all_df)
     base = [m for m in methods_in(all_df) if m != "GloXRoute"]
@@ -513,7 +405,7 @@ def fig10_effect_sizes(all_df, out_dir):
             g = s[s.method == "GloXRoute"].set_index("seed")[metric]
             for i, b in enumerate(base):
                 bb = s[s.method == b].set_index("seed")[metric]
-                diff = (bb - g.reindex(bb.index)).dropna().values          # >0: GloXRoute better
+                diff = (bb - g.reindex(bb.index)).dropna().values
                 if len(diff) > 1 and diff.std(ddof=1) > 0:
                     M[i, j] = diff.mean() / diff.std(ddof=1)
                 W[i, j] = int((diff > 0).sum())
@@ -531,10 +423,6 @@ def fig10_effect_sizes(all_df, out_dir):
     cb.set_label("Cohen's d in favour of GloXRoute (clipped at ±10)")
     save(fig, out_dir, "fig10_effect_sizes")
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 11 – normal vs. node failure (main scenario)
-# ════════════════════════════════════════════════════════════════════════════
 def fig11_failure(all_df, out_dir):
     d = main_df(all_df)
     if not {"normal", "failure"} <= set(d.condition):
@@ -558,10 +446,6 @@ def fig11_failure(all_df, out_dir):
     fig.tight_layout()
     save(fig, out_dir, "fig11_failure")
 
-
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 12 – quality vs. cost trade-off (main scenario)
-# ════════════════════════════════════════════════════════════════════════════
 def _pareto_front(points):
     front = [k for k, (x, y) in points.items()
              if not any(x2 <= x and y2 <= y and (x2 < x or y2 < y)
@@ -600,9 +484,9 @@ def fig12_tradeoff(all_df, out_dir):
     save(fig, out_dir, "fig12_tradeoff")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 13 – GloXRoute vs. SHAP/LIME (optional)
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 def fig13_xai_comparison(data_dir, out_dir):
     p = Path(data_dir) / "xai_comparison_summary.csv"
     if not p.exists():
@@ -629,9 +513,9 @@ def fig13_xai_comparison(data_dir, out_dir):
     save(fig, out_dir, "fig13_xai_comparison")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 14 – generalisation: every method on every topology family
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 def fig14_generalization(all_df, out_dir):
     topos = [t for t in TOPO_ORDER if t in set(all_df.topology)]
     if len(topos) < 2:
@@ -643,7 +527,7 @@ def fig14_generalization(all_df, out_dir):
             ("avg_effective_latency", "(b) Effective latency (ms)", 1, "{:.1f}")]):
         M = (all_df.groupby(["method", "topology"])[metric].mean().unstack()
              .reindex(index=order, columns=topos) * scale)
-        R = M.rank(axis=0, method="min")                  # rank within each family (1 = best)
+        R = M.rank(axis=0, method="min")
         im = ax.imshow(R.values, cmap="RdYlGn_r", aspect="auto", vmin=1, vmax=len(order))
         for i in range(len(order)):
             for j in range(len(topos)):
@@ -660,9 +544,9 @@ def fig14_generalization(all_df, out_dir):
     save(fig, out_dir, "fig14_generalization")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 15 – mean-degree sweep and network size (main scenario, normal)
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 def fig15_degree_size(sweep_df, out_dir):
     if sweep_df is None or sweep_df.setting.nunique() < 2:
         print("  WARNING: fig15 needs the degree/size sweep CSVs"); return
@@ -688,9 +572,9 @@ def fig15_degree_size(sweep_df, out_dir):
     save(fig, out_dir, "fig15_degree_size")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Figure 16 – scorer weights: effective influence and sensitivity
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 def fig16_weights(data_dir, out_dir):
     pi = Path(data_dir) / "weights_influence.csv"
     ps = Path(data_dir) / "weights_sensitivity_summary.csv"
@@ -724,12 +608,12 @@ def fig16_weights(data_dir, out_dir):
     save(fig, out_dir, "fig16_weights")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Review round (Dec 2026): oracle, coordinator-only, grouped ablation,
-# coordinator refresh interval, fixed deadlines  (experiments/extra.py)
-# Everything is computed from the per-seed *_all.csv files, so the means,
-# confidence intervals and p-values below never depend on the *_mean.csv files.
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
+
+
+
 REVIEW_LABEL = {
     "GloXRoute": "GloXRoute",
     "Ref_CoordinatorOnly": "Coordinator-only",
@@ -763,7 +647,7 @@ def load_review(data_dir, name):
         print(f"  WARNING: {path.name} not found — review-round {name} figure/table skipped")
         return None
     d = pd.read_csv(path)
-    d["routing_score"] = composite(d)          # always the paper formula
+    d["routing_score"] = composite(d)
     return d
 
 
@@ -915,8 +799,6 @@ def fig20_deadline(dl_df, out_dir):
     styles = {"GloXRoute_NoDeadlineFilter": "--", "Ref_EffectiveCostOracle": ":"}
     fig, axes = plt.subplots(1, len(conds), figsize=(6.5 * len(conds), 4.8), sharey=True, squeeze=False)
     mu, ci, _ = _mean_ci(dl_df, ["condition", "deadline_factor", "method"], "deadline_miss_rate")
-    # The four cost-based routers overlap almost exactly (< 0.1 pp apart): shift them
-    # sideways a little and use hollow markers of different sizes so each stays visible.
     dodge = {"GloXRoute": -0.012, "GloXRoute_NoDeadlineFilter": -0.004,
              "Ref_CoordinatorOnly": 0.004, "Ref_EffectiveCostOracle": 0.012, "ShortestPath": 0.0}
     msize = {"GloXRoute": 7, "GloXRoute_NoDeadlineFilter": 6, "Ref_CoordinatorOnly": 6,
@@ -1061,9 +943,9 @@ def print_review_tables(ref_df, rf_df, dl_df, out_dir):
           "(+ review_*_summary.csv / review_*_paired.csv)")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Review round 2 (Dec 2026): adaptive refresh, staleness bound, accountability
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 ORACLE_AD = "Ref_EffectiveCostOracle|oracle"
 AUD_ORDER = ["full", "cost_only", "path_only"]
 AUD_LABEL = {"full": "Full record (GloXRoute)", "cost_only": "Cost-only record (coordinator-only)",
@@ -1339,9 +1221,9 @@ def print_novelty_tables(ad, bd, ac, out_dir):
           "(+ review_adaptive_paired.csv, review_bound_table.csv, review_accountability_table.csv)")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Tables (every quantity printed with its unit)
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 UNITS = {"routing_score": ("composite score", "0-1", 1, 4),
          "deadline_miss_rate": ("deadline miss rate", "%", 100, 2),
          "avg_effective_latency": ("effective latency, delivered tasks", "ms", 1, 3),
@@ -1399,7 +1281,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
       f"200 agents, mean degree 6). Units are given in every table title.")
     p()
 
-    # --- main scenario, per condition -------------------------------------------
     mdf = main_df(all_df)
     for metric in ["routing_score", "deadline_miss_rate", "avg_effective_latency", "avg_overhead",
                    "protocol_crossings_per_task", "avg_decision_time_ms"]:
@@ -1408,7 +1289,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
         p("=" * 78); p(f"TABLE: {_u(metric).upper()} — MAIN SCENARIO ({MAIN})"); p("=" * 78)
         p(pivot(mdf, metric).to_string()); p()
 
-    # --- pooled overall, main scenario --------------------------------------------
     cols = [c for c in ["routing_score", "deadline_miss_rate", "avg_effective_latency", "avg_path_stretch",
                         "protocol_mismatch_rate", "protocol_crossings_per_task", "avg_overhead",
                         "avg_decision_time_ms"] if c in mdf.columns]
@@ -1419,7 +1299,7 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
     t.columns = [_u(c) for c in cols]
     p(t.to_string()); p()
 
-    # --- generalisation: per-family pooled -----------------------------------------
+
     topos = [x for x in TOPO_ORDER if x in set(all_df.topology)]
     if len(topos) > 1:
         for metric in ["deadline_miss_rate", "avg_effective_latency", "routing_score"]:
@@ -1432,7 +1312,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
             p("  GloXRoute rank per family: " + ", ".join(f"{k}={int(v)}" for k, v in rank.items()))
             p()
 
-    # --- paired comparison vs every baseline -----------------------------------------
     for scope, df_, cfgs in [(f"MAIN SCENARIO ({MAIN})", mdf, configs_in(mdf)),
                              ("ALL CONFIGURATIONS", all_df, configs)]:
         p("=" * 78)
@@ -1451,7 +1330,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
                   f"|d| {r.d.abs().min():.2f}-{r.d.abs().max():.2f}")
             p()
 
-    # --- main scenario normal: full metrics -----------------------------------------
     p("=" * 78); p(f"TABLE: {MAIN}-NORMAL FULL METRICS (mean ± SD over seeds; units in column names)"); p("=" * 78)
     C = [c for c in ["success_rate", "avg_latency", "avg_effective_latency", "avg_hops", "avg_path_stretch",
                      "protocol_mismatch_rate", "protocol_crossings_per_task", "deadline_miss_rate",
@@ -1464,7 +1342,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
                               for c in C))
     p()
 
-    # --- degree / size sweep -------------------------------------------------------
     if sweep_df is not None:
         p("=" * 78); p(f"TABLE: MEAN-DEGREE AND SIZE SWEEP ({MAIN}, normal)"); p("=" * 78)
         for metric in ["deadline_miss_rate", "avg_effective_latency", "routing_score"]:
@@ -1473,7 +1350,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
                  .reindex(index=methods_in(sweep_df), columns=settings) * UNITS[metric][2]).round(UNITS[metric][3])
             p(f"  {_u(metric)}"); p(t.to_string()); p()
 
-    # --- composite weight sensitivity -------------------------------------------------
     K = ["eff_latency_score", "deadline_score", "protocol_score", "hop_score", "stretch_score"]
     if all(k in all_df.columns for k in K):
         p("=" * 78); p("TABLE: COMPOSITE-SCORE WEIGHT SENSITIVITY (rank of GloXRoute per configuration)"); p("=" * 78)
@@ -1489,7 +1365,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
             p(f"  {name:15s} rank 1 in {int((rk == 1).sum())}/{len(rk)}   " + ("; ".join(exc) if exc else ""))
         p()
 
-    # --- ablations (paired differences with 95% CI) -------------------------------------
     for fname, title in [("ablation_all.csv", f"ABLATION, {MAIN}-NORMAL"),
                          ("ablation_failure_all.csv", f"ABLATION, {MAIN}-FAILURE (10% node failure)")]:
         abl = load_ablation(data_dir, fname)
@@ -1519,12 +1394,11 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
                     pv = exact_wilcoxon(full[c].values, x[c].values) if (dlt != 0).any() else float("nan")
                 except ValueError:
                     pv = float("nan")
-                unit = "pp" if UNITS[c][1] == "%" else UNITS[c][1]     # differences of rates: percentage points
+                unit = "pp" if UNITS[c][1] == "%" else UNITS[c][1]
                 parts.append(f"{UNITS[c][0]} {dlt.mean():+.3f} {unit} [±{ci95(dlt.values):.3f}] p={pv:.1e}")
             p(f"    {v:26s} " + " | ".join(parts))
         p()
 
-    # --- scorer weights (influence + sensitivity) ----------------------------------------
     pi, ps = Path(data_dir) / "weights_influence.csv", Path(data_dir) / "weights_sensitivity_summary.csv"
     if pi.exists():
         infl = pd.read_csv(pi)
@@ -1551,7 +1425,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
               f"{100 * rnd.route_unchanged.max():.2f}%, |Δ deadline miss| ≤ {100 * rnd.d_deadline_miss.abs().max():.3f} pp")
         p()
 
-    # --- XAI audit ----------------------------------------------------------------
     big = Path(data_dir) / "gloxroute_audit_summary.csv"
     small = Path(data_dir) / "xai_summary.csv"
     for path, title in [(small, "XAI AUDIT (1 seed)"), (big, "XAI AUDIT (all seeds)")]:
@@ -1572,7 +1445,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
             p()
             break
 
-    # --- XAI comparison -----------------------------------------------------------
     xc = Path(data_dir) / "xai_comparison_summary.csv"
     if xc.exists():
         p("=" * 78); p("TABLE: GloXRoute vs SHAP / LIME on DRL-OR-S (fidelity: fraction; time: ms per explanation)"); p("=" * 78)
@@ -1580,7 +1452,6 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
     else:
         p("[XAI COMPARISON: xai_comparison_summary.csv not found]"); p()
 
-    # --- scalability --------------------------------------------------------------
     scp = Path(data_dir) / "scalability_summary.csv"
     if scp.exists():
         sc = pd.read_csv(scp); sc["method"] = sc["method"].map(METHOD_MAP).fillna(sc["method"])
@@ -1603,9 +1474,9 @@ def print_tables(all_df, sweep_df, data_dir, out_file):
     print(f"\n  Tables written to {out_file}")
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Main
-# ════════════════════════════════════════════════════════════════════════════
+
+
+
 def main():
     ap = argparse.ArgumentParser(description="Regenerate GloXRoute paper figures and tables")
     ap.add_argument("--data", default="paper_data", help="folder with gathered CSVs")

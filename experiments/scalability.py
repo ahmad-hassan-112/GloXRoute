@@ -1,22 +1,3 @@
-"""
-scalability.py — Scalability experiment for GloXRoute.
-
-Tests routing performance and decision time across increasing network sizes:
-  50, 100, 200, 500 nodes
-
-Metrics reported per scale:
-  - avg_latency
-  - avg_effective_latency
-  - avg_hops
-  - routing_score
-  - avg_decision_time_ms
-  - p95_decision_time_ms
-  - coordinator build time
-
-Run:
-    python -m experiments.scalability --seeds 10
-"""
-
 import argparse
 import logging
 import os
@@ -54,11 +35,9 @@ logging.basicConfig(
 logger = logging.getLogger("scalability")
 
 
-# Network scales evaluated in the paper: from one delegation domain (200 agents)
-# up to ecosystem scale (6,400 agents, cf. measured agent ecosystems)
 SCALES = [200, 400, 800, 1600, 3200, 6400]
 
-# Number of routing tasks per scale
+
 TASKS_SCALE = 500
 
 
@@ -95,11 +74,6 @@ def run_scale(
         num_agents=num_agents
     )
 
-
-    # A fixed random sample of TASKS_SCALE (source, capability) tasks per
-    # size. "exhaustive" mode would create n x 8 tasks (51,200 at 6,400
-    # agents) and ignore TASKS_SCALE, so the sample keeps the per-size work
-    # comparable and the largest networks tractable.
     tasks = generate_tasks(
         num_tasks=TASKS_SCALE,
         seed=seed,
@@ -107,8 +81,6 @@ def run_scale(
         mode="random",
     )
 
-
-    # Coordinator construction cost
     t0 = time.perf_counter()
 
     coord = GlobalCoordinator(
@@ -199,8 +171,6 @@ def run_scalability(
 
 
     if seeds is None:
-
-        # Changed from 3 to 10 seeds
         seeds = SEEDS[:10]
 
 
@@ -257,12 +227,10 @@ def run_scalability(
     )
 
 
-    # Exclude tasks solved immediately by source agent
     routing_df = df[
         ~df["source_capable"]
     ].copy()
 
-    # effective latency describes delivered tasks only (see experiment.py)
     routing_df["effective_latency"] = routing_df["effective_latency"].astype(float)
     routing_df.loc[~routing_df["success"].astype(bool), "effective_latency"] = np.nan
 
@@ -348,8 +316,6 @@ def run_scalability(
     ).reset_index()
 
 
-
-    # IoA routing tradeoff score
     agg["routing_score"] = (
 
         0.30 /

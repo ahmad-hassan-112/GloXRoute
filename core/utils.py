@@ -28,9 +28,6 @@ def path_latency(G: nx.Graph, agents: Dict[int, Agent], path: List[int]) -> floa
 
     return total_latency
 
-
-# IMPROVEMENTS
-
 def source_can_solve(agents, task):
     agent = agents[task.source]
     return (
@@ -83,18 +80,11 @@ def shortest_capability_latency(G, agents, task):
     if task.source in targets:
         return 0.0
 
-    # One single-source Dijkstra, then the minimum over the targets. This
-    # equals the former one-search-per-target loop exactly, but costs one
-    # search per task instead of one per capable agent.
     weight = effective_edge_weight(agents)
     dist = nx.single_source_dijkstra_path_length(G, task.source, weight=weight)
     return min((float(dist[t]) for t in targets if t in dist), default=math.inf)
 
 def path_effective_latency(G, agents, path):
-    """
-    Uses the same effective edge weight as the routers.
-    This includes protocol penalty, load penalty, and failure blocking.
-    """
     if path is None or len(path) <= 1:
         return 0.0
 

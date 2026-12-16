@@ -1,32 +1,3 @@
-"""
-events.py — bursty network dynamics and state-tracking coordinators
-(review round 2, Dec 2026).
-
-BurstyDynamics
-    Time-varying agent state with three components, all replayable
-    (reset() restores the initial state and re-seeds every random stream):
-      * background drift: a weak Ornstein-Uhlenbeck walk of every load;
-      * congestion hotspots: an agent and its neighbours jump to a high load
-        for a random number of tasks, then relax back (flash crowds);
-      * transient failures: an agent fails for a random number of tasks and
-        then recovers (churn).
-    Events arrive as Poisson processes in "task time" (one step per routed task).
-
-SnapshotCoordinator
-    A GlobalCoordinator that plans on its own VIEW of the agents (load,
-    failure) instead of reading the live agents. The view is updated in one of
-    two ways:
-      * mode="fixed":    every `interval` tasks the coordinator polls every
-                         live agent (|V| messages) and recomputes;
-      * mode="adaptive": every agent pushes a report when its load has moved
-                         by more than `delta` since its last report, or when it
-                         fails or recovers (1 message each). The coordinator
-                         recomputes when the reported change accumulated since
-                         its last recomputation reaches `theta`, or at once on a
-                         failure/recovery report.
-    In both modes each per-capability recomputation is charged |V| messages
-    for disseminating the new guidance, as in the main experiments.
-"""
 from types import SimpleNamespace
 
 import networkx as nx
@@ -54,24 +25,24 @@ class BurstyDynamics:
             a.load = self.base_load[n]
             a.failed = self.base_failed[n]
         self.rng = np.random.default_rng(70_000 + self.seed)
-        self.hot = {}        # agent -> (remaining tasks, target load)
-        self.down = {}       # agent -> remaining tasks
+        self.hot = {}
+        self.down = {}
         self.t = 0
-        self.events = []     # (t, kind, agent)
+        self.events = []
 
     def step(self):
         if not self.enabled:
             return
         self.t += 1
         nodes = list(self.agents)
-        # new hotspot: an agent and its neighbourhood become congested
+
         if self.rng.random() < self.hotspot_rate:
             c = nodes[self.rng.integers(len(nodes))]
             dur = int(self.rng.integers(*self.hotspot_len))
             for n in [c, *self.G.neighbors(c)]:
                 self.hot[n] = (dur, float(self.rng.uniform(*self.hotspot_load)))
             self.events.append((self.t, "hotspot", c))
-        # new transient failure
+
         if self.rng.random() < self.failure_rate:
             live = [n for n in nodes if not self.agents[n].failed and not self.base_failed[n]]
             if live:
@@ -79,14 +50,14 @@ class BurstyDynamics:
                 self.down[n] = int(self.rng.integers(*self.failure_len))
                 self.agents[n].failed = True
                 self.events.append((self.t, "fail", n))
-        # recoveries
+
         for n in list(self.down):
             self.down[n] -= 1
             if self.down[n] <= 0:
                 del self.down[n]
                 self.agents[n].failed = self.base_failed[n]
                 self.events.append((self.t, "recover", n))
-        # loads: hotspot target or background mean, plus weak drift
+
         z = self.rng.normal(0.0, 1.0, len(nodes))
         for n, zz in zip(nodes, z):
             a = self.agents[n]
@@ -100,7 +71,6 @@ class BurstyDynamics:
             theta = 0.5 if n in self.hot else self.drift_theta     # hotspots build up fast
             a.load = float(np.clip(a.load + theta * (target - a.load) + self.drift_sigma * zz, 0.0, 1.0))
 
-
 class SnapshotCoordinator(GlobalCoordinator):
     def __init__(self, G, agents, mode="fixed", interval=10, delta=0.2, theta=1.0):
         self.mode, self.interval, self.delta, self.theta = mode, interval, delta, theta
@@ -110,7 +80,6 @@ class SnapshotCoordinator(GlobalCoordinator):
         super().__init__(G, agents)
         self.reset_counters()
 
-    # ---- bookkeeping ------------------------------------------------- #
     def reset_counters(self):
         self.collection_msgs = 0
         self.recomputations = 0
@@ -119,7 +88,6 @@ class SnapshotCoordinator(GlobalCoordinator):
         self.tasks_seen = 0
 
     def full_poll(self):
-        """Poll every live agent and copy its state into the view."""
         for n, a in self.agents.items():
             v = self.view[n]
             v.load, v.failed = a.load, bool(getattr(a, "failed", False))
@@ -132,7 +100,6 @@ class SnapshotCoordinator(GlobalCoordinator):
         self.pending_event = False
 
     def start(self):
-        """Call before a router's pass: fresh view, fresh guidance, zero counters."""
         self.reset_counters()
         self.reset_lifetime_stats()
         for n, a in self.agents.items():
@@ -141,7 +108,6 @@ class SnapshotCoordinator(GlobalCoordinator):
         self.update_guidance()
 
     def observe(self):
-        """Call once per task, before routing it. Returns True if guidance was recomputed."""
         self.tasks_seen += 1
         if self.mode == "fixed":
             if self.tasks_seen % self.interval == 0:
@@ -149,7 +115,7 @@ class SnapshotCoordinator(GlobalCoordinator):
                 self.recompute()
                 return True
             return False
-        # adaptive: agents push threshold-triggered reports
+
         for n, a in self.agents.items():
             v = self.view[n]
             f = bool(getattr(a, "failed", False))
@@ -169,10 +135,8 @@ class SnapshotCoordinator(GlobalCoordinator):
         return False
 
     def messages(self):
-        """Control messages so far: state collection plus guidance dissemination."""
         return self.collection_msgs + self.lifetime_dijkstra_runs * len(self.G.nodes())
 
-    # ---- planning on the view ---------------------------------------- #
     def _run_dijkstra(self, capability):
         if capability in self._dijkstra_cache:
             return self._dijkstra_cache[capability]

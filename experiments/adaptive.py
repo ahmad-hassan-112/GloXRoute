@@ -1,27 +1,3 @@
-#!/usr/bin/env python3
-"""
-experiments/adaptive.py — review round 2 (Dec 2026):
-event-triggered (adaptive) coordinator refresh under bursty dynamics.
-
-Scenario: main PLC topology (200 agents), normal load as the starting state,
-then BurstyDynamics (core/events.py): weak load drift, congestion hotspots
-(an agent and its neighbours jump to load 0.85-1.0 for 50-200 tasks) and
-transient agent failures (100-300 tasks). Every coordinator configuration and
-router is replayed on the same event trajectory.
-
-Coordinators (core/events.SnapshotCoordinator) plan on their own view of the
-agents. "fixed-k": poll all agents every k tasks. "adaptive-d-t": agents push a
-report when their load moved by more than d since their last report, or when they
-fail/recover; the coordinator recomputes when the reported change reaches t or at
-once on a failure/recovery. Control messages = state collection + |V| per
-recomputed capability map (guidance dissemination), as in the main experiments.
-The effective-cost oracle reads the true state for every task (|V| live agents
-charged per task).
-
-Usage:
-  python -m experiments.adaptive --seeds 42 43 --kappa 5 --out_dir outputs/adaptive_pilot
-  python -m experiments.adaptive --out_dir outputs/<run>/adaptive        # 20 seeds, kappa 1 and 5
-"""
 import argparse
 import logging
 import os
@@ -32,7 +8,7 @@ import time
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import core.config as cfg
 import core.utils as cu
 import core.network_builder as nb

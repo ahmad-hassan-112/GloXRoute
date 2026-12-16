@@ -12,11 +12,6 @@ from core.utils import capable_nodes, path_latency
 
 
 class FeatureExtractor:
-    """
-    Converts one candidate next-hop decision into numerical features.
-    These features replace manually selected routing weights.
-    """
-
     feature_names = [
         "capability_match",
         "global_hint",
@@ -59,12 +54,6 @@ class FeatureExtractor:
 
 
 class CentralizedOracle:
-    """
-    Teacher model.
-    It has full network information and provides the best path.
-    We use it only to generate training labels.
-    """
-
     def best_path(self, G, agents, task: Task):
         source = task.source
         required = task.required_capability
@@ -96,13 +85,6 @@ class CentralizedOracle:
 
 
 class TrainingDataBuilder:
-    """
-    Generates training data from simulation.
-
-    X = candidate next-hop features
-    y = 1 if candidate is the centralized oracle's selected next-hop, else 0
-    """
-
     def __init__(self, G, agents, coordinator):
         self.G = G
         self.agents = agents
@@ -152,10 +134,6 @@ class TrainingDataBuilder:
 
 
 class HybridParameterLearner:
-    """
-    Learns routing parameters automatically using logistic regression.
-    """
-
     def __init__(self):
         self.model = Pipeline([
             ("scaler", StandardScaler()),
@@ -174,15 +152,7 @@ class HybridParameterLearner:
 
         self.model.fit(X, y)
         return self
-
-    # -------------------------------
-    # New method: train using tasks
-    # -------------------------------
     def train(self, G, agents, coordinator, train_tasks, val_tasks=None, save_path=None):
-        """
-        Train the HybridParameterLearner using tasks.
-        Uses TrainingDataBuilder to generate features and labels.
-        """
         builder = TrainingDataBuilder(G, agents, coordinator)
         X_train, y_train = builder.build(train_tasks)
 
@@ -202,16 +172,10 @@ class HybridParameterLearner:
         return val_results
 
     def predict_score(self, features):
-        """
-        Returns probability that this candidate is the best next-hop.
-        """
         features = np.array(features).reshape(1, -1)
         return self.model.predict_proba(features)[0][1]
 
     def explain(self, features):
-        """
-        Simple XAI-style explanation using learned coefficient contributions.
-        """
         scaler = self.model.named_steps["scaler"]
         clf = self.model.named_steps["clf"]
 

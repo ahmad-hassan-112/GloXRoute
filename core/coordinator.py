@@ -1,17 +1,3 @@
-"""
-coordinator.py — GlobalCoordinator with lazy on-demand guidance.
-
-Key change: guidance is computed lazily per (node, capability) pair
-only when first requested, rather than precomputing all 100×8=800 pairs
-at initialisation. This makes the coordinator overhead proportional to
-the routing decisions actually made, not to the full cross-product.
-
-Overhead accounting (for paper):
-  - Per routing step: one shortest-path lookup (amortised over cache hits)
-  - State advertisement: one summary message per update round
-  - Both are now measured and reported in experiment.py
-"""
-
 import networkx as nx
 from typing import Dict, Optional
 import numpy as np
@@ -23,18 +9,6 @@ from core.utils import capable_nodes, effective_edge_weight
 
 
 class GlobalCoordinator:
-    """
-    Lightweight heuristic global coordinator.
-
-    Provides per-(node, capability):
-      - guidance score  in [0, 1]
-      - recommended next-hop node
-
-    Guidance is computed LAZILY: only when first requested for a given
-    (node, capability) pair. Results are cached until update_guidance()
-    is called (which clears the cache).
-    """
-
     def __init__(self, G: nx.Graph, agents: Dict[int, Agent]):
         self.G = G
         self.agents = agents
@@ -51,10 +25,6 @@ class GlobalCoordinator:
         # Lifetime counters: NOT reset by update_guidance(), so control
         # overhead is charged for every refresh window of a run.
         self.reset_lifetime_stats()
-
-    # ------------------------------------------------------------------ #
-    #  Internal: run multi-source Dijkstra once per capability            #
-    # ------------------------------------------------------------------ #
 
     def _run_dijkstra(self, capability: str):
         """Run multi-source Dijkstra from all capable nodes for `capability`."""
@@ -81,10 +51,6 @@ class GlobalCoordinator:
 
         self._dijkstra_cache[capability] = (distances, paths)
         return distances, paths
-
-    # ------------------------------------------------------------------ #
-    #  Public: lazy accessors                                              #
-    # ------------------------------------------------------------------ #
 
     def _ensure(self, node: int, capability: str):
         key = (node, capability)
@@ -137,10 +103,6 @@ class GlobalCoordinator:
         self._ensure(node, cap)
         return self._distance_cache.get((node, cap), float("inf"))
 
-    # ------------------------------------------------------------------ #
-    #  Overhead measurement                                                #
-    # ------------------------------------------------------------------ #
-
     def reset_lifetime_stats(self):
         self.lifetime_dijkstra_runs = 0
         self.lifetime_misses        = 0
@@ -159,10 +121,6 @@ class GlobalCoordinator:
             "lifetime_misses":        self.lifetime_misses,
             "lifetime_hits":          self.lifetime_hits,
         }
-
-    # ------------------------------------------------------------------ #
-    #  Update / refresh                                                    #
-    # ------------------------------------------------------------------ #
 
     def update_guidance(self):
         """Clear caches and refresh (call periodically during experiment)."""
@@ -202,11 +160,6 @@ class GlobalCoordinator:
             f"resource={agent.resource:.3f}"
         )
 
-
-# ------------------------------------------------------------------ #
-#  Lazy proxy helper                                                   #
-# ------------------------------------------------------------------ #
-
 class _NestedProxy:
     """
     Allows coordinator.guidance[node][capability] syntax while keeping
@@ -235,11 +188,6 @@ class _InnerProxy:
 
     def __getitem__(self, cap):
         return self._accessor(self._node, cap)
-
-
-# ------------------------------------------------------------------ #
-#  LearnedGlobalCoordinator (kept for ablation completeness)          #
-# ------------------------------------------------------------------ #
 
 class LearnedGlobalCoordinator(GlobalCoordinator):
     """

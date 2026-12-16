@@ -1,34 +1,4 @@
-"""
-experiments/extra.py - analysis experiments added in December 2026
-(review round: "where does the gain come from?", refresh interval, deadlines).
 
-All experiments use the main scenario (power-law cluster, cfg.TOPOLOGY,
-cfg.NUM_AGENTS agents), the same seeds, graphs, tasks, jitter and metric code
-as the main experiment. Every variant of one seed is replayed on the same
-graph, tasks and (if enabled) load trajectory, so comparisons are paired.
-
-  reference  GloXRoute vs the effective-cost oracle, coordinator-only GloXRoute,
-             grouped ablations and ShortestPath; conditions normal, congestion,
-             failure.                         -> <out>/reference/
-  refresh    coordinator refresh interval in {1,5,10,20,50,100} routing
-             decisions, for GloXRoute and coordinator-only, with static loads
-             and with time-varying loads (core/dynamics.py, DYNAMIC_LOADS).
-             With static loads a refresh cannot change any route, only the
-             control traffic; the dynamic runs show the freshness trade-off.
-                                               -> <out>/refresh/
-  deadline   every task gets the same deadline factor in
-             {1.05,1.10,1.20,1.40,1.80}; GloXRoute with and without the
-             deadline-budget filter, coordinator-only, oracle, ShortestPath;
-             normal and congestion.            -> <out>/deadline/
-
-Usage (from the repository root):
-  python -m experiments.extra reference
-  python -m experiments.extra refresh
-  python -m experiments.extra deadline
-  python -m experiments.extra all            # all three
-  options: --seeds 42 43   --out_dir DIR   (default: cfg.OUTPUT_DIR)
-Quick test: GLOXROUTE_NSEEDS=1 python -m experiments.extra all
-"""
 import argparse, logging, os, random, time
 
 import numpy as np
@@ -50,8 +20,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 logger = logging.getLogger("extra")
 
 CONDITIONS = {"normal": (False, 0.0), "congestion": (True, 0.0), "failure": (False, 0.10)}
-
-# Grouped ablation: which scorer terms keep their weights (all others -> 0).
 GUIDANCE = {"cost_advantage", "rec_match", "hint"}
 GROUPS = {
     "Grp_Guidance":             GUIDANCE,
@@ -69,10 +37,6 @@ def set_condition(name: str):
         m.CONGESTION_SCENARIO = congestion
         m.FAILURE_RATE = failure
 
-
-# --------------------------------------------------------------------- #
-#  One seed, a list of router factories                                  #
-# --------------------------------------------------------------------- #
 def run_seed(seed, factories, refresh=None, dynamic=False, deadline_factor=None):
     refresh = refresh or cfg.COORDINATOR_UPDATE_INTERVAL
     random.seed(seed); np.random.seed(seed)
@@ -106,7 +70,6 @@ def run_seed(seed, factories, refresh=None, dynamic=False, deadline_factor=None)
                                        path=dec.path, extra_overhead=dec.extra_overhead,
                                        explanation=dec.explanation or None, decision_time=dt))
             dyn.step()
-        # control traffic, charged exactly as in the main experiment
         per_task = 0.0
         if isinstance(router, HybridXAIRouter):
             per_task += coord.overhead_stats()["lifetime_dijkstra_runs"] * len(G.nodes()) / max(1, len(tasks))
@@ -117,10 +80,10 @@ def run_seed(seed, factories, refresh=None, dynamic=False, deadline_factor=None)
 
 
 def summarise(df, seed):
-    d = df[~df["source_capable"]].copy()                 # routing tasks only
+    d = df[~df["source_capable"]].copy()
     lat = ["latency", "effective_latency", "path_stretch"]
     d[lat] = d[lat].astype(float)
-    d.loc[~d["success"].astype(bool), lat] = np.nan      # latency over delivered tasks
+    d.loc[~d["success"].astype(bool), lat] = np.nan
     d["protocol_crossings"] = d["protocol_mismatch_rate"] * d["hops"]
     g = d.groupby("method").agg(
         success_rate=("success", "mean"),
@@ -134,7 +97,7 @@ def summarise(df, seed):
         avg_overhead=("communication_overhead", "mean"),
         avg_decision_time_ms=("decision_time_ms", "mean"),
     ).reset_index()
-    # composite routing score, same formula as the main experiment (4:4:4:3:2)
+
     g["routing_score"] = (0.20 / (1 + g.avg_effective_latency) + 0.20 * (1 - g.deadline_miss_rate)
                           + 0.20 * (1 - g.protocol_mismatch_rate) + 0.15 / (1 + g.avg_hops)
                           + 0.10 / (1 + g.avg_path_stretch)) / 0.85
@@ -143,7 +106,6 @@ def summarise(df, seed):
 
 
 def paired_vs(all_df, ref, keys, metrics=("deadline_miss_rate", "avg_effective_latency", "routing_score")):
-    """Paired differences (method - ref) per group, with exact Wilcoxon p (two-sided)."""
     out = []
     for key, grp in all_df.groupby(keys):
         r = grp[grp.method == ref].set_index("seed")
@@ -179,20 +141,17 @@ def _save(df, out, name, keys, ref):
     return mean, pv
 
 
-# --------------------------------------------------------------------- #
-#  Experiments                                                           #
-# --------------------------------------------------------------------- #
+
+
+
 def exp_reference(seeds, out):
     factories = [
         lambda c: HybridXAIRouter(c, router_name="GloXRoute"),
         lambda c: HybridXAIRouter(c, router_name="Ref_CoordinatorOnly", cost_only=True),
         lambda c: EffectiveCostOracleRouter(),
         lambda c: ShortestPathRouter(),
-        # the earlier score-maximising decision rule, kept as a reference
         lambda c: HybridXAIRouter(c, router_name="GloXRoute_ScoreRule", decision_rule="score"),
     ] + [
-        # grouped scorer ablation, evaluated under the score-maximising rule, where
-        # the scorer terms decide every choice
         (lambda feats, nm: (lambda c: HybridXAIRouter(c, router_name=nm, active_features=feats,
                                                       decision_rule="score")))(f, n)
         for n, f in GROUPS.items()
@@ -218,7 +177,6 @@ def exp_refresh(seeds, out, intervals=(1, 5, 10, 20, 50, 100)):
     set_condition("normal")
     for dynamic in (False, True):
         for s in seeds:
-            # the oracle uses fresh state for every task, so it does not depend on the interval
             o = run_seed(s, oracle, dynamic=dynamic)
             o["refresh_interval"], o["loads"] = 0, "dynamic" if dynamic else "static"
             res.append(o)

@@ -1,28 +1,3 @@
-"""
-main.py — entry point for GloXRoute experiments.
-
-Usage
------
-  # Single seed, main scenario topology (power-law cluster, 200 agents, mean degree 6)
-  python main.py
-
-  # Multi-seed (20 seeds, reports mean ± std + Wilcoxon)
-  python main.py --multiseed
-
-  # Congestion scenario, multi-seed
-  python main.py --multiseed --congestion
-
-  # Node-failure scenario
-  python main.py --multiseed --failure_rate 0.10
-
-  # Generalisation topologies
-  python main.py --multiseed --topology watts_strogatz
-
-  # Mean-degree sweep and network size
-  python main.py --multiseed --mean_degree 10
-  python main.py --multiseed --num_agents 400
-"""
-
 import argparse, logging, os, sys
 import numpy as np
 
@@ -59,7 +34,6 @@ def _parse():
 def main():
     args = _parse()
 
-    # Override config knobs from CLI
     import core.config as cfg
 
     if args.topology:      cfg.TOPOLOGY          = args.topology

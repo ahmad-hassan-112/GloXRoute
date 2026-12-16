@@ -1,19 +1,3 @@
-"""
-ablation.py — Ablation study for GloXRoute.
-
-Runs 5 ablated variants of HybridXAI to show which components matter:
-  full          — full HybridXAI (reference)
-  no_global     — remove global coordinator guidance (hint=0, rec_match=0)
-  no_capability — remove capability_match term
-  no_load       — remove load/congestion terms
-  no_reliability— remove reliability term
-  no_protocol   — remove protocol compatibility term
-
-Run with:
-  python -m experiments.ablation
-  python -m experiments.ablation --multiseed
-"""
-
 import argparse, logging, os, random, time
 import numpy as np
 import pandas as pd
@@ -39,20 +23,10 @@ import math
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("ablation")
 
-
-# ================================================================== #
-#  Configurable HybridXAI for ablation                                #
-# ================================================================== #
-
 def AblatedHybridXAIRouter(coordinator: GlobalCoordinator, name: str, **switches):
     """The ablation uses the SAME router as the main experiment
     (core.routers.HybridXAIRouter), with individual components switched off."""
     return HybridXAIRouter(coordinator, router_name=name, **switches)
-
-
-# ================================================================== #
-#  Ablation runner                                                     #
-# ================================================================== #
 
 ABLATION_VARIANTS = [
     dict(name="GloXRoute_Full",         use_global=True,  use_capability=True,  use_load=True,  use_reliability=True,  use_protocol=True),
@@ -104,12 +78,7 @@ def run_ablation_seed(seed: int, topology: str, num_agents: int, num_tasks: int,
     df = pd.DataFrame(all_rows)
     df.to_csv(os.path.join(run_dir, "ablation_raw.csv"), index=False)
 
-    # Summarise
     routing_df = df[~df["source_capable"]].copy()
-    # Latency-type metrics describe DELIVERED tasks only: the delay of a
-    # partial path that never reached a capable agent is not a delivery time.
-    # Undelivered tasks are counted in success_rate and (as misses) in
-    # deadline_miss_rate instead.
     _lat_cols = [c for c in ("latency", "realised_latency", "effective_latency", "path_stretch")
                  if c in routing_df.columns]
     routing_df[_lat_cols] = routing_df[_lat_cols].astype(float)
@@ -126,22 +95,13 @@ def run_ablation_seed(seed: int, topology: str, num_agents: int, num_tasks: int,
         protocol_mismatch_rate= ("protocol_mismatch_rate", "mean"),
         deadline_miss_rate    = ("deadline_miss", "mean"),
     ).reset_index()
-    # Protocol mismatch over successfully delivered tasks only: a variant that
-    # fails often can show a low per-hop mismatch simply by taking short,
-    # local hops, so this column is reported next to the all-task rate.
     ok = routing_df[routing_df["success"].astype(bool)]
     agg = agg.merge(ok.groupby("method")["protocol_mismatch_rate"].mean()
                     .rename("protocol_mismatch_rate_success").reset_index(),
                     on="method", how="left")
-    # Protocol crossings per task (mismatched hops, not a per-hop rate): a
-    # long path padded with same-protocol hops lowers the per-hop rate even
-    # when the task crosses as many protocol boundaries or more.
     routing_df = routing_df.assign(protocol_crossings=routing_df["protocol_mismatch_rate"] * routing_df["hops"])
     agg = agg.merge(routing_df.groupby("method")["protocol_crossings"].mean()
                     .rename("protocol_crossings_per_task").reset_index(), on="method", how="left")
-
-    # overhead reported separately (as in the main experiment); remaining
-    # weights keep their ratios
     agg["routing_score"] = (
         0.30 / (1 + agg["avg_latency"])
         + 0.25 / (1 + agg["avg_path_stretch"])

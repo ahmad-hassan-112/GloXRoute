@@ -1,19 +1,3 @@
-"""
-iot_qos_routers.py — IoT and QoS-aware routing baselines.
-
-  RPLRouter  IETF RPL with the MRHOF objective function and the ETX metric,
-             the standard routing protocol for IoT networks.
-             Winter et al., RFC 6550 (2012); Gnawali & Levis, RFC 6719 (2012).
-
-  DPQRouter  Distributed multi-objective Q-learning routing (DPQ).
-             Vaishnav, Donta & Magnusson, "Dynamic and distributed routing in
-             IoT networks based on multi-objective Q-learning",
-             IEEE Internet of Things Journal, 2026 (arXiv:2505.00918).
-
-Both use the same agent model, failure handling and hop cost as every other
-method, and route a task to ANY live agent that holds the required capability.
-"""
-
 import math
 import random
 import time
@@ -32,32 +16,7 @@ def _alive(agents, n) -> bool:
 
 def _live_targets(agents, cap) -> List[int]:
     return [n for n in capable_nodes(agents, cap) if _alive(agents, n)]
-
-
-# ====================================================================== #
-#  RPL / MRHOF / ETX                                                      #
-# ====================================================================== #
-
 class RPLRouter:
-    """
-    One DODAG per capability, rooted at every live agent that holds it
-    (a grounded multi-root DODAG, equivalent to a virtual root).
-
-    Link metric  ETX(u, v) = 1 / (r_u * r_v): the expected number of
-                 transmissions when each agent forwards successfully with
-                 probability r (its reliability).
-    Rank         Rank(u) = min_n [Rank(n) + ETX(u, n)]  (MRHOF, RFC 6719).
-    Parent       each agent keeps a preferred parent and switches only when a
-                 candidate is better by PARENT_SWITCH_THRESHOLD
-                 (RFC 6719 default 192/128 = 1.5 ETX), giving hysteresis.
-    Forwarding   tasks follow preferred parents up to a root.
-
-    DODAGs are rebuilt lazily after each global refresh (the same refresh
-    period as GloXRoute's coordinator). Each rebuild costs one DIO message
-    per live agent, charged as control traffic (control_messages_total).
-    RPL is load- and protocol-unaware by design: its objective function only
-    sees link reliability.
-    """
     name = "RPL_MRHOF"
     PARENT_SWITCH_THRESHOLD = 1.5
 
@@ -78,7 +37,7 @@ class RPLRouter:
     def _build(self, G, agents, cap):
         roots = _live_targets(agents, cap)
         live = [n for n in G.nodes() if _alive(agents, n)]
-        self.control_messages_total += len(live)            # one DIO per agent
+        self.control_messages_total += len(live)
         if not roots:
             self.rank[cap], self.parent[cap] = {}, {}
             return
@@ -102,9 +61,7 @@ class RPLRouter:
                     if val < best_val:
                         best, best_val = n, val
             prev = old.get(u)
-            # hysteresis: keep the previous parent unless the new one is
-            # better by more than the switch threshold (and the old parent is
-            # still valid and closer to the root, so no loop can form)
+
             if (prev is not None and prev != best and prev in rank
                     and _alive(agents, prev) and G.has_edge(u, prev)
                     and rank[prev] < rank[u]):
@@ -135,44 +92,9 @@ class RPLRouter:
         return RouteDecision(path=path)
 
 
-# ====================================================================== #
-#  DPQ: distributed multi-objective Q-learning                           #
-# ====================================================================== #
-
 class DPQRouter:
-    """
-    Faithful adaptation of DPQ to capability routing.
-
-    State    (i, c): the task is at agent i and needs capability c. Any live
-             agent holding c is a destination (the paper's sink j).
-    Action   a one-hop live neighbour of i (unvisited, as for every router
-             in this study).
-    Rewards  two objectives, as in the paper:
-               r_cost(i, a)    = -w(i, a) / COST_SCALE   (the paper's energy
-                                 term; here the effective hop delay, which is
-                                 the QoS cost in this setting)
-               r_deliver(i, a) = 1 if a holds c and the hop was delivered,
-                                 else 0                (the paper's PDR term)
-             R_beta = (1 - beta) * r_cost + beta * r_deliver
-             (Algorithm 1 convention: beta is the weight on delivery).
-    Tables   one Q-table per preference beta in B = {0, 0.1, ..., 1} (the
-             paper's "fine_11" grid), all initialised to 0 and all updated
-             off-policy from the same transitions.
-    Update   Q_b(i,c,a) <- Q_b + alpha (R_b + max_a' Q_b(a,c,a') - Q_b),
-             undiscounted, alpha = 0.9 (paper), bootstrap 0 at a destination
-             or after a drop.
-    Explore  sequential schedule (paper): random actions during warm-up,
-             greedy afterwards. During warm-up each hop is dropped with
-             probability 1 - r_a (the paper's unknown loss probability).
-    Policy   greedy on the interpolated Q for the operating preference
-             (greedy interpolation policy, GIP; beta = 0.5 lies on the grid).
-    Online   learning continues during evaluation through feedback(), which
-             the runner calls outside the timed decision.
-    Messages each hop's ACK piggybacks the neighbour's max-Q values, charged
-             as one message per hop.
-    """
     name = "DPQ_MOQL"
-    COST_SCALE = 10.0           # upper bound of link latency (U(1,10))
+    COST_SCALE = 10.0
 
     def __init__(self, eval_seed: int, warmup_tasks: int = 6000,
                  beta: float = 0.5, alpha: float = 0.9,
@@ -187,7 +109,6 @@ class DPQRouter:
         self.rng = random.Random(50_000 + eval_seed)
         self.train_stats = {}
 
-    # ---- Q helpers ---------------------------------------------------- #
     def _q(self, b, i, cap, a) -> float:
         return self.Q[b].get((i, cap), {}).get(a, 0.0)
 
@@ -197,8 +118,6 @@ class DPQRouter:
         return max(vals) if vals else 0.0
 
     def _q_interp(self, i, cap, a) -> float:
-        """Greedy interpolation policy (GIP): linear interpolation between
-        the two neighbouring grid preferences (standard convention)."""
         if self.beta in self.Q:
             return self._q(self.beta, i, cap, a)
         lo = max(b for b in self.B if b <= self.beta)
@@ -217,7 +136,6 @@ class DPQRouter:
             q = row.get(a, 0.0)
             row[a] = q + self.alpha * (R + nxt - q)
 
-    # ---- walking ------------------------------------------------------ #
     def _candidates(self, G, agents, cur, visited):
         return [n for n in G.neighbors(cur) if n not in visited and _alive(agents, n)]
 
@@ -236,7 +154,6 @@ class DPQRouter:
             cur = nxt
         return path
 
-    # ---- warm-up (sequential exploration) ----------------------------- #
     def prepare(self, G, agents):
         from core.metrics import jitter_factor
         t0 = time.perf_counter()
@@ -254,7 +171,7 @@ class DPQRouter:
                 cands = self._candidates(G, agents, cur, visited)
                 if not cands:
                     break
-                a = self.rng.choice(cands)                    # pure exploration
+                a = self.rng.choice(cands)
                 c = w(cur, a, G[cur][a])
                 cost = 50.0 if c is None else float(c) * jitter_factor(-1 - k, hop, cur, a)
                 delivered = self.rng.random() < agents[a].reliability
@@ -270,7 +187,6 @@ class DPQRouter:
                             "q_tables": len(self.B),
                             "train_time_s": time.perf_counter() - t0}
 
-    # ---- evaluation --------------------------------------------------- #
     def route(self, G, agents, task) -> RouteDecision:
         if source_can_solve(agents, task):
             return RouteDecision(path=[task.source])

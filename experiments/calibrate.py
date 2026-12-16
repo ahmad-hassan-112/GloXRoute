@@ -1,16 +1,3 @@
-"""
-calibrate.py — choose the weight of GloXRoute's cost_advantage score term.
-
-The weight is selected on TRAINING graphs only: seeds DRLOR_TRAIN_SEED_OFFSET
-.. +DRLOR_TRAIN_GRAPHS-1 (the same held-out graphs DRL-OR-S trains on), which
-never appear in config.SEEDS. The chosen value is the smallest weight whose
-composite score is within 0.0005 of the best (the start of the plateau), so
-the other interpretable terms still break ties.
-
-Usage:  python3 -m experiments.calibrate [--topology barabasi_albert]
-Writes: <OUTPUT_DIR>/calibration/cost_weight_grid.csv
-Result used in the paper: 50 (plateau from 50; see the CSV).
-"""
 import argparse, logging, os
 import numpy as np
 import pandas as pd

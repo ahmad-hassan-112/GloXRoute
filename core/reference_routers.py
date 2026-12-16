@@ -1,27 +1,3 @@
-"""
-reference_routers.py - reference points for analysing GloXRoute (Dec 2026).
-
-These are NOT competing baselines. They answer "where does GloXRoute's gain
-come from?" and "how close is it to the best achievable route?".
-
-  EffectiveCostOracleRouter
-      Per-task Dijkstra on exactly the effective hop cost that defines the
-      effective-latency metric and the deadline reference
-          w(u,v) = latency + protocol penalty + kappa * max(load_u, load_v),
-      with perfect, fresh global state at the moment the task is routed, to
-      the live capable agent with the lowest effective cost. It therefore
-      minimises EXPECTED effective latency by construction (an upper bound on
-      what any router can achieve on that metric). It is not necessarily
-      optimal for deadline misses, which are judged on the jittered realised
-      latency. It plans the whole path at the source, so the 20-hop limit of
-      hop-by-hop routers does not apply (as for ShortestPath).
-      Control traffic: fresh state for every task means one state report per
-      live agent per routed task, charged as control messages.
-
-  Coordinator-only GloXRoute is HybridXAIRouter(cost_only=True) in
-  core/routers.py: same coordinator, refresh, exclusions and deadline filter,
-  but the next hop is argmin of w(u,n) + d(n,c) instead of the linear scorer.
-"""
 import networkx as nx
 
 from core.models import RouteDecision

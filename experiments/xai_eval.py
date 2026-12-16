@@ -1,31 +1,3 @@
-"""
-xai_eval.py — evaluate GloXRoute's explanations on the ROUTER'S OWN decisions.
-
-The router (core.routers.HybridXAIRouter) runs with record_trace=True, so
-every hop's full candidate table, the feasible set and the chosen neighbour
-are recorded exactly as the router saw them. Nothing is re-implemented here.
-
-  1. Fidelity: does the emitted explanation reproduce the decision?
-       (a) the feature values printed in the explanation, multiplied by the
-           published weights, give the printed tie_score, and
-       (b) the chosen neighbour has the highest tie_score in the feasible set.
-     A decision passes only if both hold.
-  2. Counterfactual robustness: for decisions with a feasible runner-up, the
-     smallest increase of the winner's advertised load that changes the
-     router's choice. The decision is replayed EXACTLY with the new load:
-     the load term, the winner's hop cost w(u,n) = latency + protocol penalty
-     + kappa*max(load_u, load_n), every candidate's cost advantage (the
-     cheapest total may change) and the deadline-budget feasibility are all
-     recomputed. Loads stay in [0, 1], so a decision that does not flip even
-     at load 1 is reported as not flippable (delta = inf).
-     (Before Dec 2026 this was a score-only approximation, gap / |w_load|,
-     which ignored the hop cost and cost-advantage terms.)
-  3. Feature contribution stability: weight x value of every winning
-     candidate, per feature (mean and SD over all decisions).
-
-Outputs (unchanged file names): xai_summary.csv, counterfactuals.csv,
-feature_consistency.csv, plus xai_decisions.csv (one row per decision).
-"""
 import argparse, logging, os, random, re
 import numpy as np
 import pandas as pd
@@ -41,7 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 logger = logging.getLogger("xai_eval")
 
 W = HybridXAIRouter.SCORE_WEIGHTS
-# explanations print 5 decimals: worst-case rounding error of the recomputed score
+
 REPRO_TOL = 0.5e-5 * (sum(abs(w) for w in W.values()) + 1) + 1e-9
 
 
@@ -55,7 +27,6 @@ def collect_trace(G, agents, coordinator, tasks):
         if i % COORDINATOR_UPDATE_INTERVAL == 0:
             coordinator.update_guidance()
         router.route(G, agents, task)
-    # keep scored decisions (fallback hops have no candidate table)
     return [h for h in router.trace if h["rows"]]
 
 
@@ -97,7 +68,6 @@ def _replay(h, winner, new_load):
     rows = []
     for r in h["rows"]:
         load = new_load if r["node"] == winner else r["load"]
-        # protocol penalty recovered from the recorded hop cost
         proto = r["step_cost"] - r["latency"] - CONGESTION_LAMBDA * max(cur_load, r["load"])
         step = r["latency"] + proto + CONGESTION_LAMBDA * max(cur_load, load)
         rows.append(dict(r, load=load, step_cost=step, total_cost=step + r["remaining"]))
@@ -130,7 +100,7 @@ def evaluate_counterfactuals(trace, iters: int = 40):
         win = next(r for r in h["rows"] if r["node"] == h["chosen"])
         w0 = win["load"]
         if _replay(h, h["chosen"], w0) != h["chosen"]:
-            replay_mismatch += 1            # replay must reproduce the real decision
+            replay_mismatch += 1
             continue
         gap = feas[0]["tie_score"] - feas[1]["tie_score"]
         delta, new_choice = float("inf"), None

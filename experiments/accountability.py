@@ -1,52 +1,3 @@
-#!/usr/bin/env python3
-"""
-experiments/accountability.py — review round 2 (Dec 2026):
-can an auditor, after the fact, find an agent that misreported its state, and
-say WHICH claim was false, from the routing records?
-
-Setting (main PLC topology, normal condition, kappa = 1 and 5; at kappa = 1 a
-false load claim moves a hop's cost by ~0.2 ms against ~0.8 ms of delay jitter,
-so it is both nearly harmless and hard to see; kappa = 5 is the regime where it matters). Agents publish
-claims (load, protocol, reliability); GloXRoute (cost-first) routes on the
-claims. One agent per trial lies about one attribute; its TRUE value stays
-inside the honest range, so the liar is not simply the worst performer:
-  * load:        true load >= 0.30, claims a load in [0, 0.05];
-  * protocol:    speaks its true protocol, claims the protocol most common
-                 among its neighbours;
-  * reliability: true reliability in [0.65, 0.80], claims [0.95, 0.99].
-Control trials have no liar.
-
-Observation model (added for this experiment only; the main experiments do not
-model per-hop reliability). For each hop u->v of a routed task:
-  * delay  = true w(u,v) x jitter  (+ R = 2 ms if a retry happened);
-  * retry  ~ Bernoulli(1 - true reliability of v);
-  * translation flag = true protocols of u and v differ (gateway log).
-These observations are the same for every auditor.
-
-Three records of the SAME routing decisions (logging levels):
-  path-only : which hops each task took;
-  cost-only : + the predicted cost of each chosen hop (what a coordinator-only
-              router can log: one number per candidate);
-  full      : + the claimed values each scorer term used (GloXRoute's record:
-              load of both ends, protocol match, reliability, link latency).
-Auditors (one statistic per agent and suspected attribute; accuse the argmax
-if it exceeds a threshold):
-  path-only : performance anomalies only: delay of hops at the agent vs the
-              network (-> "load"), retry rate vs the network (-> "reliability");
-  cost-only : delay residual vs the logged cost (-> "load"; cannot separate
-              load from protocol) plus the path-only retry anomaly;
-  full      : claim-consistency tests: likelihood-ratio test of each agent's
-              claimed load against the delays (-> load); claimed protocol match
-              vs logged translation, leave-one-partner-out (-> protocol);
-              retries vs claimed reliability (-> reliability).
-Thresholds: per auditor and record length, the 95th percentile of the
-auditor's maximum statistic over honest control trials of the OTHER seeds
-(leave-one-seed-out), so every auditor runs at about a 5% false-alarm rate.
-
-Usage:
-  python -m experiments.accountability --seeds 42 123 --out_dir outputs/acc_pilot
-  python -m experiments.accountability --out_dir outputs/<run>/accountability
-"""
 import argparse
 import copy
 import logging
@@ -59,7 +10,7 @@ import time
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import core.config as cfg
 import core.utils as cu
 from core.network_builder import build_ioa_network
@@ -73,17 +24,13 @@ logging.getLogger().setLevel(logging.WARNING)
 
 ATTRS = ["load", "protocol", "reliability"]
 RETRY_MS = 2.0
-LOG_ERR = 0.01            # assumed error rate of a translation log entry (protocol test)
+LOG_ERR = 0.01
 PREFIXES = [250, 500, 1000, 2000]
 LIARS_PER_ATTR = 5
 CONTROLS = 5
-MIN_HOPS = 5              # an agent needs this many logged hops to be tested
+MIN_HOPS = 5
 AUDITORS = ["path_only", "cost_only", "full"]
 
-
-# ------------------------------------------------------------------ #
-#  Routing with claims                                                #
-# ------------------------------------------------------------------ #
 def route_all(G, claimed, tasks):
     coord = GlobalCoordinator(G, claimed)
     coord.update_guidance()
@@ -98,7 +45,7 @@ def route_all(G, claimed, tasks):
         for i, (u, v) in enumerate(zip(dec.path[:-1], dec.path[1:])):
             t = by_cur.get(u)
             row = next((r for r in (t["rows"] if t else []) if r["node"] == v), None)
-            if row is None:                 # fallback hop: no candidate table
+            if row is None:
                 continue
             hops.append(dict(k=k, task=task.task_id, hop=i, u=u, v=v,
                              ell=row["latency"], pred_cost=row["step_cost"],
@@ -122,10 +69,6 @@ def observe(H, G, true, rng):
     O["obs_delay"] = tcost * jit + RETRY_MS * retry
     return O
 
-
-# ------------------------------------------------------------------ #
-#  Auditors                                                           #
-# ------------------------------------------------------------------ #
 def _endpoint_long(O, cols):
     a = O[["u"] + cols].rename(columns={"u": "agent"})
     b = O[["v"] + cols].rename(columns={"v": "agent"})
@@ -150,10 +93,6 @@ GRID = np.linspace(0.0, 1.0, 51)
 
 
 def _load_lr(O, clean):
-    """Full record only: likelihood-ratio test of 'agent a's true load is x, not its claim'.
-    Under that hypothesis a hop (a,b) should show the delay excess
-    kappa*(max(x, claim_b) - max(claim_a, claim_b)); noise sd = jitter CV x predicted cost.
-    Statistic: signed sqrt of the drop in weighted RSS at the best x >= claim_a."""
     kap = cfg.CONGESTION_LAMBDA
     pred = O.ell + cfg.PROTOCOL_PENALTY * O.obs_trans + kap * np.maximum(O.cl_lu, O.cl_lv)
     r = (clean - pred).to_numpy()
@@ -178,9 +117,6 @@ def _load_lr(O, clean):
 
 
 def _protocol_lopo(O, contra):
-    """Full record only: claimed protocol match vs logged translation. A contradiction on a
-    single link cannot say which end lied, so each agent is scored on its contradictions
-    with all partners EXCEPT the partner it contradicts most (leave-one-partner-out)."""
     L = pd.concat([pd.DataFrame(dict(agent=O.u, partner=O.v, c=contra)),
                    pd.DataFrame(dict(agent=O.v, partner=O.u, c=contra))], ignore_index=True)
     out = {}
@@ -198,12 +134,10 @@ def _protocol_lopo(O, contra):
 
 
 def audit(O, kind):
-    """Return dict attr -> Series(agent -> statistic) for one auditor."""
     kap = cfg.CONGESTION_LAMBDA
     clean = O.obs_delay - RETRY_MS * O.obs_retry
     out = {}
     if kind == "path_only":
-        # delay at the agent relative to the network's hop delays
         O2 = O.assign(rel=(clean - clean.mean()) / clean.std())
         out["load"] = _tstat(_endpoint_long(O2, ["rel"]), "rel")
         out["reliability"] = _retry_anomaly(O)
@@ -211,7 +145,7 @@ def audit(O, kind):
         O2 = O.assign(rel=(clean - O.pred_cost) / O.pred_cost)
         out["load"] = _tstat(_endpoint_long(O2, ["rel"]), "rel")
         out["reliability"] = _retry_anomaly(O)
-    else:  # full record: test each claim against what was observed
+    else:
         out["load"] = _load_lr(O, clean)
         contra = (O.cl_match != (1.0 - O.obs_trans)).astype(float)
         out["protocol"] = _protocol_lopo(O, contra)
@@ -231,10 +165,6 @@ def top(stats):
                 best = (float(s[a]), int(a), attr)
     return best
 
-
-# ------------------------------------------------------------------ #
-#  Trials                                                             #
-# ------------------------------------------------------------------ #
 def make_liar(true, G, attr, traffic, rng):
     claimed = copy.deepcopy(true)
     busy = [n for n, c in traffic.items() if c >= 30]

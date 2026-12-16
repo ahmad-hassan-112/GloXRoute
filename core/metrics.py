@@ -18,23 +18,13 @@ class RouteResult:
     explanation_available: bool
     explanation: str
     source_capable: bool
-
-    # New routing-quality metrics
     shortest_possible_latency: float
     path_stretch: float
     loop_detected: bool
-
-    # New congestion / load metrics
     avg_load_on_path: float
     max_load_on_path: float
-
-    # New heterogeneity / protocol metrics
     protocol_mismatch_rate: float
-
-    # New XAI metrics
     explanation_length: int
-
-    # Deadline / QoS metric (priority-scaled)
     deadline_miss: bool
 
 
@@ -65,8 +55,6 @@ def _shortest_possible_latency(G: nx.Graph, agents: Dict[int, Agent], task: Task
     if not targets:
         return float("inf")
 
-    # One single-source Dijkstra, then the minimum over the targets (same
-    # result as one search per target, at a fraction of the cost).
     dist = nx.single_source_dijkstra_path_length(G, task.source, weight="latency")
     return min((float(dist[t]) for t in targets if t in dist), default=float("inf"))
 
@@ -113,10 +101,6 @@ def _explanation_length(explanation: Optional[str]) -> int:
         return 0
     return len(str(explanation).split())
 
-
-# ------------------------------------------------------------------ #
-#  Stochastic delivery delay (common random numbers)                   #
-# ------------------------------------------------------------------ #
 _JITTER_SEED = 0
 
 
@@ -137,12 +121,10 @@ def _uniform(*keys) -> float:
     h = 0
     for k in keys:
         h = _splitmix64(h ^ (int(k) & 0xFFFFFFFFFFFFFFFF))
-    return ((h >> 11) + 0.5) / float(1 << 53)          # in (0, 1)
+    return ((h >> 11) + 0.5) / float(1 << 53)
 
 
 def jitter_factor(task_id: int, hop: int, u: int, v: int) -> float:
-    """Mean-1 log-normal delay factor for traversing (u, v) as hop `hop` of
-    task `task_id`. Identical for every method taking that hop."""
     from core.config import DELAY_JITTER_CV as cv
     if cv <= 0:
         return 1.0
@@ -154,7 +136,6 @@ def jitter_factor(task_id: int, hop: int, u: int, v: int) -> float:
 
 
 def realised_latency(G, agents, task, path) -> float:
-    """Actual delivery delay of a route: expected hop costs x jitter."""
     if path is None or len(path) <= 1:
         return 0.0
     w = effective_edge_weight(agents)
@@ -193,10 +174,6 @@ def evaluate_route(
         and _has_required_capability(agents, path[-1], task.required_capability)
     )
 
-    # A route that traverses a failed/blocked edge is NOT a success, even if
-    # the final node has the capability. Previously such routes were counted
-    # as successful while reporting inf effective latency, which both inflated
-    # success_rate and destroyed the effective-latency mean.
     route_is_traversable = not math.isinf(effective_latency)
 
     success = route_is_traversable and (
@@ -219,15 +196,9 @@ def evaluate_route(
     loop_detected = len(path) != len(set(path))
 
     communication_overhead = hops + float(extra_overhead)
-
-    # Deadline miss: the REALISED delay (with delivery jitter) exceeds
-    # deadline_factor x best achievable EXPECTED latency.
     best_effective = shortest_capability_latency(G, agents, task)
     realised = realised_latency(G, agents, task, path)
-    # A task that is not delivered to a live agent with the required
-    # capability can never meet its deadline. Without this rule a route that
-    # stops early (a dead end or a give-up after a few short hops) was judged
-    # on the delay of its partial path and could count as "on time".
+
     if not success:
         deadline_miss = True
     elif math.isinf(best_effective) or math.isinf(realised):

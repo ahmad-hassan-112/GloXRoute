@@ -1,50 +1,3 @@
-"""
-learned_routers.py — recent CCF-A learned baselines, adapted to the GloXRoute simulator.
-
-DRLORSRouter  ("DRLOR_S")
-    Adapted from:
-      C. Liu, P. Wu, M. Xu, Y. Yang, N. Geng, "Scalable Deep Reinforcement
-      Learning-Based Online Routing for Multi-Type Service Requirements",
-      IEEE TPDS 34(8):2337-2351, 2023.  doi:10.1109/TPDS.2023.3284651
-      (extends DRL-OR, IEEE INFOCOM 2021, doi:10.1109/INFOCOM42981.2021.9488736)
-
-    What is kept from the original:
-      * hop-by-hop routing by multi-agent DRL, one shared policy at every node
-      * actor-critic training with a comprehensive reward (path cost, delivery,
-        deadline / service requirement)
-      * graph-aware actor: each candidate is scored from its own state plus an
-        aggregation over its neighbourhood (a one-layer message-passing step,
-        standing in for the GAT-based actor of DRL-OR-S)
-      * link-state knowledge (distance to the nearest capable agent), as an
-        SDN routing agent has
-    What is adapted:
-      * the action is "next agent" towards any agent holding the required
-        capability, instead of "next router" towards a fixed destination
-      * the policy is a small NumPy MLP (no torch dependency)
-
-AgentNetStyleRouter  ("AgentNetStyle")
-    Adapted from:
-      Y. Yang, H. Chai, S. Shao, Y. Song, S. Qi, R. Rui, W. Zhang,
-      "AgentNet: Decentralized Evolutionary Coordination for LLM-based
-      Multi-Agent Systems", NeurIPS 2025.  arXiv:2504.00587
-
-    What is kept from the original:
-      * fully decentralised: no coordinator, no global state
-      * every agent routes from its own retrieval memory of past tasks
-      * agents' connection weights evolve with collaboration outcomes and
-        weak connections are pruned
-      * bounded memory with eviction of the least useful entries
-      * learning continues online while tasks are served
-    What is adapted:
-      * no LLMs: retrieval is over structured task records (required
-        capability -> next agent -> outcome), not text embeddings
-      * the physical topology is fixed; "evolving connectivity" is a per-agent
-        preference weight over existing links
-
-Both routers produce NO explanations (they are black-box / memory-based),
-which is the contrast GloXRoute's interpretability claim is made against.
-"""
-
 import math
 import random
 import time
@@ -63,11 +16,6 @@ from core.config import (
 from core.models import RouteDecision
 from core.utils import capable_nodes, source_can_solve, effective_edge_weight
 
-
-# ====================================================================== #
-#  Shared helpers                                                         #
-# ====================================================================== #
-
 def _alive(agents, n) -> bool:
     return not getattr(agents[n], "failed", False)
 
@@ -76,14 +24,12 @@ def _candidates(G, agents, current, visited, pruned=None) -> List[int]:
     cands = [n for n in G.neighbors(current) if n not in visited and _alive(agents, n)]
     if pruned:
         kept = [n for n in cands if n not in pruned]
-        if kept:                       # never prune an agent into a dead end
+        if kept:
             return kept
     return cands
 
 
 def _cap_distances(G, agents, cap) -> Dict[int, float]:
-    """Effective distance from every node to the nearest live agent holding
-    `cap` (one multi-source Dijkstra)."""
     targets = [t for t in capable_nodes(agents, cap) if _alive(agents, t)]
     if not targets:
         return {}
@@ -109,17 +55,10 @@ def _path_eff_cost(G, agents, path) -> float:
         tot += float(c)
     return tot
 
-
-# ====================================================================== #
-#  DRL-OR-S style router                                                  #
-# ====================================================================== #
-
 N_FEAT = 12
 
 
 def _drl_features(G, agents, dist, current, n, required, visited, priority, hop):
-    """Per-candidate state vector. All features are size-independent so a
-    policy trained on one graph transfers to others (the DRL-OR-S goal)."""
     w = effective_edge_weight(agents)
     step = w(current, n, G[current][n])
     step = 50.0 if step is None else float(step)
@@ -140,31 +79,28 @@ def _drl_features(G, agents, dist, current, n, required, visited, priority, hop)
 
     a = agents[n]
     return np.array([
-        1.0 if required in a.capabilities else 0.0,          # delivers here
-        (step + dn_f) / dc,                                    # progress ratio (1 = on a shortest path)
-        step / 10.0,                                           # this hop's effective cost
-        reach,                                                 # capable agent reachable from n
+        1.0 if required in a.capabilities else 0.0,
+        (step + dn_f) / dc,
+        step / 10.0,
+        reach,
         a.load,
         a.reliability,
         a.resource,
         1.0 if agents[current].protocol == a.protocol else 0.0,
-        min(len(onward), 10) / 10.0,                           # onward options (dead-end signal)
-        nbr_load,                                              # message passing: neighbourhood load
-        nbr_cap,                                               # message passing: capable neighbours
-        priority,                                              # service type (tight vs loose deadline)
+        min(len(onward), 10) / 10.0,
+        nbr_load,
+        nbr_cap,
+        priority,
     ], dtype=float)
 
 
 class _PolicyNet:
-    """Shared actor (per-candidate MLP scorer, softmax over candidates)
-    and critic (linear value on state summary), trained with Adam."""
-
     def __init__(self, n_in, hidden, rng):
         s = 1.0 / math.sqrt(n_in)
         self.W1 = rng.normal(0, s, (hidden, n_in))
         self.b1 = np.zeros(hidden)
         self.w2 = rng.normal(0, 1.0 / math.sqrt(hidden), hidden)
-        self.v = np.zeros(4)               # critic weights
+        self.v = np.zeros(4)
         self.params = ["W1", "b1", "w2"]
         self.m = {p: np.zeros_like(getattr(self, p)) for p in self.params}
         self.s = {p: np.zeros_like(getattr(self, p)) for p in self.params}
@@ -190,12 +126,7 @@ class _PolicyNet:
     def to_dict(self):
         return {"W1": self.W1, "b1": self.b1, "w2": self.w2, "v": self.v}
 
-
-# Trained policies are shared across seeds of the same configuration in
-# "transfer" mode, so each (topology, condition) is trained exactly once.
 _POLICY_CACHE: Dict[tuple, Tuple[_PolicyNet, dict]] = {}
-
-
 class DRLORSRouter:
     name = "DRLOR_S"
 
@@ -207,12 +138,8 @@ class DRLORSRouter:
         self.train_mode = train_mode
         self.net: Optional[_PolicyNet] = None
         self.train_stats: dict = {}
-        # Link-state table, computed lazily per capability and cleared by
-        # refresh_state() on the same schedule as GloXRoute's coordinator.
         self._dist: Dict[str, Dict[int, float]] = {}
         self._G = None
-        # control messages: |V| per table computation, the same charge as one
-        # coordinator Dijkstra run (see experiment._coordinator_overhead_per_task)
         self.control_messages_total = 0.0
 
     def refresh_state(self):
@@ -224,7 +151,6 @@ class DRLORSRouter:
             self.control_messages_total += G.number_of_nodes()
         return self._dist[cap]
 
-    # ------------------------------------------------------------------ #
     def prepare(self, G, agents):
         """Train (or fetch the cached policy) before evaluation."""
         from core import config as cfg
@@ -236,7 +162,6 @@ class DRLORSRouter:
             self.train_stats = dict(stats, reused=True)
             return
 
-        # keep the experiment's global RNG untouched
         py_state, np_state = random.getstate(), np.random.get_state()
         t0 = time.perf_counter()
         rng = np.random.default_rng(10_000 + self.eval_seed)
@@ -266,12 +191,11 @@ class DRLORSRouter:
         }
         _POLICY_CACHE[key] = (self.net, self.train_stats)
 
-    # ------------------------------------------------------------------ #
     def _episode(self, G, agents, dist_tab, source, required, priority, deadline,
                  rng, greedy):
         dist = dist_tab(required) if callable(dist_tab) else dist_tab.get(required, {})
         current, path, visited = source, [source], {source}
-        traj = []   # (X, action_idx, critic_input, step_reward)
+        traj = []
         best = dist.get(source, float("inf"))
         w = effective_edge_weight(agents)
 
@@ -332,7 +256,6 @@ class DRLORSRouter:
             if not traj:
                 continue
 
-            # returns-to-go (gamma = 1, short episodes)
             rews = [t[3] for t in traj]
             rews[-1] += term
             G_t = np.cumsum(rews[::-1])[::-1]
@@ -340,14 +263,14 @@ class DRLORSRouter:
             for (X, a, crit, _), ret in zip(traj, G_t):
                 V = self.net.value(crit)
                 adv = ret - V
-                v_grad += -(adv) * crit                        # d/dv of 0.5*(ret-V)^2
+                v_grad += -(adv) * crit
 
                 z, H = self.net.logits(X)
                 p = np.exp(z - z.max()); p /= p.sum()
                 logp = np.log(p + 1e-12)
                 ent = -(p * logp).sum()
-                dz = -adv * (np.eye(len(p))[a] - p)            # policy-gradient loss
-                dz += DRLOR_ENTROPY * p * (logp + ent)         # minus entropy bonus
+                dz = -adv * (np.eye(len(p))[a] - p)
+                dz += DRLOR_ENTROPY * p * (logp + ent)
                 grads["w2"] += H.T @ dz
                 dpre = (dz[:, None] * self.net.w2[None, :]) * (1 - H ** 2)
                 grads["W1"] += dpre.T @ X
@@ -368,7 +291,6 @@ class DRLORSRouter:
                 win_s, win_str = [], []
         return curve
 
-    # ------------------------------------------------------------------ #
     def route(self, G, agents, task) -> RouteDecision:
         if source_can_solve(agents, task):
             return RouteDecision(path=[task.source], explanation="", extra_overhead=0.0)
@@ -378,11 +300,6 @@ class DRLORSRouter:
             G, agents, lambda cap: self._table(G, agents, cap), task.source, task.required_capability,
             float(task.priority), float(task.deadline), None, greedy=True)
         return RouteDecision(path=path, explanation="", extra_overhead=0.0)
-
-
-# ====================================================================== #
-#  AgentNet style router                                                  #
-# ====================================================================== #
 
 class AgentNetStyleRouter:
     name = "AgentNetStyle"
@@ -397,15 +314,12 @@ class AgentNetStyleRouter:
         self.prune_threshold = prune_threshold
         self.explore_c = explore_c
         self.lr = lr
-        # memory[agent][(capability, neighbour)] = [count, successes, mean_cost_to_go, last_used]
         self.memory: Dict[int, Dict[tuple, list]] = defaultdict(dict)
-        # evolving connection weights: link_w[agent][neighbour]
         self.link_w: Dict[int, Dict[int, float]] = defaultdict(lambda: defaultdict(lambda: 1.0))
         self.clock = 0
         self.train_stats: dict = {}
         self._explore = True
 
-    # ---------------------------- retrieval ----------------------------- #
     def _retrieve(self, a, required, n):
         """Exact record for (capability, neighbour); otherwise aggregate the
         neighbour's records for other capabilities (weaker evidence)."""
@@ -423,8 +337,6 @@ class AgentNetStyleRouter:
 
     def _score(self, G, agents, a, n, required):
         ag = agents[n]
-        # self-description the neighbour advertises (AgentNet agents know
-        # their neighbours' declared abilities)
         prior = (2.0 * (required in ag.capabilities)
                  + 0.5 * ag.reliability - 0.5 * ag.load
                  - 0.05 * G[a][n]["latency"])
@@ -457,9 +369,7 @@ class AgentNetStyleRouter:
             current = n
         return path
 
-    # ----------------------------- learning ----------------------------- #
     def feedback(self, G, agents, task, path):
-        """Credit every agent on the path with the outcome of its choice."""
         self.clock += 1
         if len(path) < 2:
             return
@@ -481,17 +391,13 @@ class AgentNetStyleRouter:
             rec[1] += int(ok)
             rec[2] += (float(to_go[i]) - rec[2]) / rec[0]
             rec[3] = self.clock
-            # connection evolution
             lw = self.link_w[u]
             lw[v] = max(0.05, min(3.0, lw[v] * (1 + self.lr) if ok else lw[v] * (1 - self.lr)))
-            # bounded memory: evict the least used / oldest record
             if len(mem) > self.memory_size:
                 victim = min(mem, key=lambda k: (mem[k][0], mem[k][3]))
                 del mem[victim]
 
     def prepare(self, G, agents):
-        """Warm-up: the network serves a stream of tasks before evaluation so
-        agents have populated memories (AgentNet's evolution phase)."""
         t0 = time.perf_counter()
         rng = random.Random(20_000 + self.eval_seed)
         nodes = [n for n in G.nodes() if _alive(agents, n)]
@@ -508,7 +414,7 @@ class AgentNetStyleRouter:
             self.feedback(G, agents, t, path)
             served += 1
             ok += int(req in agents[path[-1]].capabilities)
-        self._explore = False                     # exploit during evaluation; keep learning online
+        self._explore = False
         self.train_stats = {
             "warmup_tasks": served,
             "warmup_success_rate": ok / max(1, served),
@@ -520,5 +426,4 @@ class AgentNetStyleRouter:
         if source_can_solve(agents, task):
             return RouteDecision(path=[task.source], explanation="", extra_overhead=0.0)
         path = self._walk(G, agents, task.source, task.required_capability)
-        # outcome feedback travels back along the path: one message per hop
         return RouteDecision(path=path, explanation="", extra_overhead=float(len(path) - 1))

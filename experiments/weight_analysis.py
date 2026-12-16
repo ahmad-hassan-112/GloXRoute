@@ -1,39 +1,3 @@
-"""
-experiments/weight_analysis.py — how much do GloXRoute's scoring weights matter?
-
-Two analyses of the glass-box scorer weights (core.routers.HybridXAIRouter.
-SCORE_WEIGHTS), both on the main scenario topology (cfg.TOPOLOGY):
-
-(1) Effective influence. A raw weight is not an importance: the features have
-    different ranges (indicators are 0/1, cost_advantage only spans a few
-    hundredths), so the weight of 50 on cost_advantage does not mean it is 50
-    times more important than proto_match. For every decision with at least
-    two feasible candidates we measure each feature's spread (max - min over
-    the feasible candidates). The effective influence of a feature is
-    |weight| x mean spread, i.e. how many score points it typically moves
-    between competing candidates. Dividing a feature by a FIXED constant c
-    and multiplying its weight by c leaves every decision unchanged, so the
-    table also reports the equivalent normalised weight (weight x c, with c =
-    the feature's mean spread).
-
-(2) Sensitivity. GloXRoute is rerun with
-      * each weight multiplied by 0.5 and by 2, one at a time, and
-      * N random settings in which every weight is multiplied by an
-        independent factor drawn uniformly from [0.5, 1.5] (+/-50%),
-    on the same graphs, tasks and load dynamics as the default weights.
-    For every setting we report the fraction of tasks whose route is
-    unchanged and the paired change in deadline miss rate and effective
-    latency against the default weights (mean and 95% CI over seeds).
-
-Usage (from the repository root):
-    python -m experiments.weight_analysis          # 20 seeds, 20 random draws
-    python -m experiments.weight_analysis --seeds 3 --draws 3   # quick test
-
-Outputs (default: <run folder>/weight_analysis/):
-    weights_influence.csv             effective influence per feature
-    weights_sensitivity_raw.csv       one row per (setting, seed)
-    weights_sensitivity_summary.csv   one row per setting
-"""
 import argparse, logging, os, random, time
 import numpy as np
 import pandas as pd
@@ -94,7 +58,6 @@ def _run_seed(seed, settings, topology, num_agents, num_tasks):
             dynamics.step()
         return paths, pd.DataFrame(rows)
 
-    # --- (1) influence: trace of the default router ----------------------- #
     tr = _make_router(coord, "trace", DEFAULT_W, record_trace=True)
     run(tr)
     spreads = []
@@ -103,7 +66,6 @@ def _run_seed(seed, settings, topology, num_agents, num_tasks):
         if len(feas) >= 2:
             spreads.append({f: max(r[f] for r in feas) - min(r[f] for r in feas) for f in FEATURES})
 
-    # --- (2) sensitivity --------------------------------------------------- #
     base_paths, out = None, []
     for name, kind, w in settings:
         paths, df = run(_make_router(coord, name, w))

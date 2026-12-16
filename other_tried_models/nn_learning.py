@@ -1,23 +1,3 @@
-"""
-nn_learning.py — Neural network learned scorer (ABLATION ONLY).
-
-This module is NOT part of the main GloXRoute comparison.
-It is an ablation variant that replaces the glass-box linear scoring
-function with a small MLP, at the cost of interpretability.
-
-Key fixes vs original
----------------------
-1. Feature schema now matches prepare_datasets.NN_FEATURE_NAMES exactly.
-   The original had an 18-feature extractor that silently diverged from
-   the training schema, causing the runtime ValueError: shapes (18,)≠(20,).
-2. Schema version is checked on load() so stale checkpoints are rejected
-   with a clear error rather than silent corruption.
-3. Training uses the IoA-aware oracle labels from prepare_datasets,
-   not the raw-latency oracle.
-4. Class-weighted loss and early stopping on val_f1 are both kept.
-5. explain() uses gradient×input (saliency) which is correct for MLP.
-"""
-
 import os, logging
 import numpy as np
 import pandas as pd
@@ -30,11 +10,10 @@ from core.config import (
     NN_HIDDEN_1, NN_HIDDEN_2, NN_DROPOUT, VALIDATION_RATIO,
 )
 
-# Import the canonical feature list from prepare_datasets
 try:
     from scripts.prepare_datasets import NN_FEATURE_NAMES, NN_SCHEMA_VERSION, extract_nn_features
 except ImportError:
-    # fallback for standalone use
+
     NN_FEATURE_NAMES = [
         "capability_match", "global_hint", "recommended_next_match",
         "reliability", "resource", "load",
@@ -76,7 +55,6 @@ except ImportError:
                          cur_load,cur_deg,eff_lat,dist_norm,ratio],dtype=np.float32)
 
 
-# Re-export for routers.py
 NNFeatureExtractor_extract = extract_nn_features
 
 
@@ -91,9 +69,6 @@ class NNFeatureExtractor:
                                    required_capability)
 
 
-# ================================================================== #
-#  Dataset                                                             #
-# ================================================================== #
 
 class CandidateDataset(Dataset):
     def __init__(self, X, y):
@@ -107,9 +82,6 @@ class CandidateDataset(Dataset):
         return self.X[i], self.y[i]
 
 
-# ================================================================== #
-#  Model                                                               #
-# ================================================================== #
 
 class NextHopMLP(nn.Module):
     def __init__(self, input_dim):
@@ -124,9 +96,6 @@ class NextHopMLP(nn.Module):
         return self.net(x)
 
 
-# ================================================================== #
-#  Learner                                                             #
-# ================================================================== #
 
 class NeuralHybridLearner:
 
@@ -140,7 +109,7 @@ class NeuralHybridLearner:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model.to(self.device)
 
-    # -------------------------------------------------------------- #
+
     def _split(self, df, val_df):
         X = df[self.feature_names].values.astype(np.float32)
         y = df["label"].values.astype(np.float32)
@@ -160,7 +129,7 @@ class NeuralHybridLearner:
         os.makedirs(output_dir, exist_ok=True)
         logger = logger or logging.getLogger(__name__)
 
-        # Validate schema
+    
         missing = set(self.feature_names) - set(train_df.columns)
         if missing:
             raise ValueError(f"Training data missing features: {missing}. "
@@ -285,5 +254,4 @@ class NeuralHybridLearner:
         return self
 
 
-# Legacy alias kept for backwards compat with old experiment.py
-NNDatasetBuilder = None   # replaced by prepare_datasets.build_nn_dataset
+NNDatasetBuilder = None

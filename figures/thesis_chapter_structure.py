@@ -24,31 +24,26 @@ def path(points, dashed=False, color=LINE):
 
 def label(x,y,s): ax.text(x,y,s,fontsize=8.5,color=MUTED,ha='center',va='center',bbox=dict(facecolor='white',edgecolor='none',pad=1.5),zorder=6)
 
-# Foundation: sequential dependencies
 card(2.15,9.25,7.7,1.25,1,'Introduction','Background  •  Research questions  •  Contributions')
 card(2.15,7.65,7.7,1.25,2,'Related Work and Theoretical Foundations','IoA protocols  •  Routing methods  •  Interpretability  •  Research gaps')
 card(2.15,6.05,7.7,1.25,3,'System Model and Problem Formulation','Agent graph  •  Task deadlines  •  Hop cost  •  Evaluation metrics')
 path([(6,9.25),(6,8.90)]); path([(6,7.65),(6,7.30)])
-# Research contributions
 card(.25,2.95,5.05,2.35,4,'Design and Implementation\nof GloXRoute','Global coordinator\nDeadline-budget filter\nInterpretable local scoring\nExplanation records',TEAL,'Q1')
 card(6.7,2.95,5.05,2.35,5,'Robustness of the\nHybrid Architecture','Degraded routing mode\nAdaptive refresh policy\nDynamic load and agent churn\nGuidance verification',GOLD,'Q2')
 path([(6,6.05),(6,5.68),(2.775,5.68),(2.775,5.30)])
 path([(6,5.68),(9.225,5.68),(9.225,5.30)])
 path([(5.3,4.1),(6.7,4.1)],color=TEAL); label(6,4.35,'Core design')
-# Evaluation and conclusion
 card(2.15,1.00,7.7,1.52,6,'Experimental Evaluation and Prototype Validation','Baseline comparisons  •  Ablation and scalability\nExplanation audit  •  A2A/MCP prototype',TEAL,'Q3')
 path([(2.775,2.95),(2.775,2.73),(6,2.73),(6,2.52)])
 path([(9.225,2.95),(9.225,2.73),(6,2.73),(6,2.52)])
-# Expand the canvas for the final chapter.
 ax.set_ylim(-.7,11)
 card(2.15,-.55,7.7,1.22,7,'Conclusion and Future Work','Findings  •  Limitations  •  Future directions')
 path([(6,1.00),(6,.67)])
-# Shared model and metrics feed evaluation directly.
 path([(9.85,6.67),(11.95,6.67),(11.95,1.78),(9.85,1.78)],dashed=True)
 label(10.87,6.88,'Common model and metrics')
 ax.text(6,10.8,'THESIS STRUCTURE & RESEARCH RELATIONSHIPS',ha='center',va='center',fontsize=11,weight='bold',color=NAVY)
 fig.subplots_adjust(left=.025,right=.975,bottom=.025,top=.975)
-output = Path(__file__).resolve().parent.parent / 'figs'   # project figs/ folder
+output = Path(__file__).resolve().parent.parent / 'figs'
 output.mkdir(exist_ok=True)
 for ext in ('png','svg'):
     fig.savefig(output / f'Figure_2_Chapter_Structure.{ext}',dpi=600,bbox_inches='tight',pad_inches=.12,facecolor='white')

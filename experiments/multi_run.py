@@ -10,18 +10,6 @@ OUTPUT_DIR = Path("outputs")
 
 SEEDS = [42, 43, 44, 45, 46]
 
-# Start with normal scenario first.
-# Later we will add failure, congestion, protocol, and scalability.
-# SCENARIOS = [
-#     {
-#         "name": "normal",
-#         "failure_rate": 0.0,
-#         "congestion": False,
-#         "protocol_mode": "soft_penalty",
-#         "num_agents": 100,
-#     },
-# ]
-
 SCENARIOS = [
     {
         "name": "normal",
